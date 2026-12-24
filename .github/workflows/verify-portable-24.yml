@@ -6,65 +6,26 @@ on:
 permissions:
   contents: read
 jobs:
-  cli:
+  picker:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-24.04]
-        configuration: [debug, release]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 55
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: fc06ebcf3b5176b084da413f8088f21130a6e56d
+          ref: a8b599321263ecf326f64ad7b41ae838f361e910
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Fetch the pinned Loom sources
-        shell: bash
-        run: |
-          git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
-          git submodule update --init --depth 1 -- packages/Loom
-      - name: Exercise screen compilation and skin validation
-        shell: python
-        env:
-          CONFIG: ${{ matrix.configuration }}
-        run: |
-          import json, os, pathlib, subprocess, sys
-          pkg = pathlib.Path('packages/LoomTelegramCLI')
-          build = ['swift', 'build', '--package-path', str(pkg), '-c', os.environ['CONFIG']]
-          def compile_tool():
-              subprocess.run(build + ['--product', 'loomc-telegram', '-j', '4'], check=True)
-              folder = subprocess.check_output(build + ['--show-bin-path'], text=True).strip()
-              return pathlib.Path(folder) / ('loomc-telegram.exe' if sys.platform == 'win32' else 'loomc-telegram')
-          if sys.platform == 'win32':
-              manifest = pkg / 'Package.swift'
-              saved = manifest.read_bytes()
-              try:
-                  text = saved.decode()
-                  line = next(line for line in text.splitlines() if '/STACK:' in line)
-                  manifest.write_text(text.replace(line, '            linkerSettings: []),'), encoding='utf-8')
-                  old = compile_tool()
-                  r = subprocess.run([old, 'contracts', '.'], stdout=subprocess.PIPE)
-                  print('Without the stack setting', hex(r.returncode & 0xffffffff), len(r.stdout), flush=True)
-                  if r.returncode and (r.returncode & 0xffffffff) != 0xc00000fd:
-                      r.check_returncode()
-              finally:
-                  manifest.write_bytes(saved)
-          tool = compile_tool()
-          result = subprocess.check_output([tool, 'contracts', '.'])
-          records = json.loads(result)
-          print('Screen contracts', len(records), flush=True)
-          assert isinstance(records, dict) and len(records) == 598 and not any(i.startswith("wallet.") for i in records)
-          report = subprocess.check_output([tool, 'skin-report', 'skins/tdesktop'])
-          print('Skin report bytes', len(report), flush=True)
-          assert report.strip()
-          subprocess.run([tool, 'skin-check', 'skins/tdesktop', '--build', '283875'], check=True)
-          assert subprocess.check_output([tool, 'skin-contracts', '--markdown']).strip()
-          subprocess.run(['git', 'diff', '--exit-code', '--', str(pkg)], check=True)
+      - run: python -B tools/test-linux-parsers GifPickerStateTests PickerHitTestTests
+      - run: git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
+      - run: git submodule update --init --depth 1 -- packages/Loom
+      - run: swift test --package-path packages/EntertainmentUI -j 4
