@@ -19,14 +19,14 @@ jobs:
         with:
           persist-credentials: false
           repository: korolevpavel/Loom
-          ref: a4ab89fe830da7acb979ff5756fd21ed12f184fe
+          ref: 18519af29674862741517fd6952e6250d6a5b135
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Run transformed frame and inspection tests
+      - name: Run interaction proxy and snapshot tests
         shell: bash
         run: |
           flags=()
@@ -34,7 +34,7 @@ jobs:
             export MSYS2_ARG_CONV_EXCL=/STACK:
             flags=(-Xlinker /STACK:8388608)
           fi
-          swift test -j 4 "${flags[@]}" --filter 'PortableLoomViewTests|RenderedInspectionTests|PortableRowMembersTests'
+          swift test -j 4 "${flags[@]}" --filter 'PortableLoomViewTests|InteractionHostTests|InteractionRulesTests|InteractionSnapshotTests'
       - name: Run portable UI tests
         if: runner.os == 'Linux'
         run: |
