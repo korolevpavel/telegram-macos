@@ -6,57 +6,46 @@ on:
 permissions:
   contents: read
 jobs:
-  cli:
+  chat:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 4169c5a7198c95fb4c93526b5ece5476d91793d6
+          ref: 0cdc6918242d57a4f37a4b6a0e291ca1c00f20a0
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Fetch the pinned Loom sources
+      - name: Prepare Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libasound2-dev nasm libfontconfig1-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
+          echo "TELEGRAM_ENGINE=$RUNNER_TEMP/engine" >> "$GITHUB_ENV"
+      - name: Keep build paths short for Swift on Windows
+        if: runner.os == 'Windows'
+        run: |
+          "TELEGRAM_ENGINE=D:\eng" >> $env:GITHUB_ENV
+          "SWIFTPM_SCRATCH_PATH=D:\build-chat" >> $env:GITHUB_ENV
+      - name: Fetch public dependencies
         shell: bash
         run: |
           git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
           git submodule update --init --depth 1 -- packages/Loom
-      - name: Apply only the PlatformLoom manifest prerequisite from upstream PR 3175
-        shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          path = Path("packages/PlatformMac/Package.swift")
-          source = path.read_text().replace("import PackageDescription", "import Foundation\nimport PackageDescription", 1)
-          path.write_text(source + """
-          #if os(macOS)
-          let portableOnly = ProcessInfo.processInfo.environment["LOOM_PORTABLE"] == "1"
-          #else
-          let portableOnly = true
-          #endif
-
-          if portableOnly {
-          package.targets.first { $0.name == "PlatformLoom" }?.dependencies = ["PlatformMac"]
-          }
-          """)
-          PY
-          git diff -- packages/PlatformMac/Package.swift
-      - run: swift build --package-path packages/LoomTelegramCLI --product loomc-telegram -j 4
-      - name: Verify the command and its contract listing
-        shell: bash
-        run: |
-          set -eo pipefail
-          bin=$(swift build --package-path packages/LoomTelegramCLI --show-bin-path | tr -d '\r')
-          if [ "$RUNNER_OS" = Windows ]; then bin=$(cygpath -u "$bin"); fi
-          "$bin/loomc-telegram" skin-contracts --markdown > "$RUNNER_TEMP/contracts.md"
-          test -s "$RUNNER_TEMP/contracts.md"
-          "$bin/loomc-telegram" docs loom-dev-mcp
+          git -c core.longpaths=true clone --filter=blob:none --single-branch --branch loom-macos-pin --no-checkout https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios -c core.longpaths=true checkout --detach 9dc6a9106a16162e6935e90f8ee39864e4bfd2b1
+          git -C submodules/telegram-ios submodule update --init -- third-party/mtproto-engine
+      - run: python -B tools/portable-client/stage.py --engine "${{ env.TELEGRAM_ENGINE }}"
+      - run: swift build --package-path packages/ChatUI -j 4
+      - run: cargo build --release --manifest-path native/Cargo.toml -j 4
+        working-directory: ${{ env.TELEGRAM_ENGINE }}
+      - run: swift test --package-path packages/ChatUI -j 4
