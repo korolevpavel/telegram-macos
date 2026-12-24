@@ -30,6 +30,26 @@ jobs:
         run: |
           git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
           git submodule update --init --depth 1 -- packages/Loom
+      - name: Apply only the PlatformLoom manifest prerequisite from upstream PR 3175
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          path = Path("packages/PlatformMac/Package.swift")
+          source = path.read_text().replace("import PackageDescription", "import Foundation\nimport PackageDescription", 1)
+          path.write_text(source + """
+          #if os(macOS)
+          let portableOnly = ProcessInfo.processInfo.environment["LOOM_PORTABLE"] == "1"
+          #else
+          let portableOnly = true
+          #endif
+
+          if portableOnly {
+          package.targets.first { $0.name == "PlatformLoom" }?.dependencies = ["PlatformMac"]
+          }
+          """)
+          PY
+          git diff -- packages/PlatformMac/Package.swift
       - run: swift build --package-path packages/LoomTelegramCLI --product loomc-telegram -j 4
       - name: Verify the command and its contract listing
         shell: bash
