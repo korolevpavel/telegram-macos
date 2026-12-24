@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  widgets:
+  picker:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
@@ -18,49 +18,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 84f89eb7170148bbf5f4598f4a81f30d03ea78db
+          ref: c9d4432c28d21b166d03cc4a8f688ee1d74e3f15
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Fetch the pinned Loom sources
-        shell: bash
-        run: |
-          git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
-          git submodule update --init --depth 1 -- packages/Loom
-      - run: swift build --package-path packages/AIAssistantUI --product WidgetHTMLCompiler -j 4
-      - name: Compile the generated Swift and verify the bytes
-        shell: bash
-        run: |
-          python -X utf8 - <<'PY'
-          from pathlib import Path
-          import tempfile, subprocess, os
-          package = Path("packages/AIAssistantUI")
-          sources = sorted((package / "Sources/AIAssistantUI/WidgetHTML").glob("*.html"))
-          assert len(sources) == 6
-          suffix = ".exe" if os.name == "nt" else ""
-          opts = ["--package-path", str(package)]
-          if os.environ.get("CHECK_SCRATCH"):
-              opts.extend(["--scratch-path", os.environ["CHECK_SCRATCH"]])
-          binary = Path(subprocess.check_output(["swift", "build", *opts, "--show-bin-path"], text=True).strip()) / ("WidgetHTMLCompiler" + suffix)
-          with tempfile.TemporaryDirectory(prefix="widget test ") as folder:
-              root = Path(folder)
-              extra = root / "UnicodeWidget.html"
-              extra.write_bytes('Тест "🙂" \\ \\(x)\r\n'.encode("utf-8"))
-              files = [*sources, extra]
-              output = root / "Widgets.swift"
-              subprocess.run([binary, output, *files], check=True)
-              main = root / "main.swift"
-              main.write_text("import Foundation\n" + "".join(f"enum {p.stem} {{}}\nlet input{i} = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[{i}]))\nprecondition(Data({p.stem}.html.utf8) == input{i})\n" for i,p in enumerate(files, 1)), encoding="utf-8")
-              check = root / ("check" + suffix)
-              subprocess.run(["swiftc", main, output, "-o", check], check=True)
-              subprocess.run([check, *files], check=True)
-              print("All six app widgets and the Unicode, quotes, backslash and CRLF fixture round-tripped byte for byte.")
-          PY
-      - name: Run both recorded assistant test suites
-        run: python -B tools/test-linux-parsers AssistantMotionTests AssistantRulesTests
-      - name: Run the Linux package including DuckWire
-        if: runner.os == 'Linux'
-        run: swift test --package-path packages/AIAssistantUI -j 4
+      - run: python -B tools/test-linux-parsers GifPickerStateTests PickerHitTestTests
+      - run: swift test --package-path packages/EntertainmentUI -j 4
