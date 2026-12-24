@@ -6,32 +6,28 @@ on:
 permissions:
   contents: read
 jobs:
-  journal:
+  utilities:
     if: github.repository == 'korolevpavel/telegram-macos'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: a70f62fb1721a57348a5ccb6cc1472abdaa3e473
-      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
-        if: runner.os == 'Windows'
-        with:
-          swift-version: swift-6.4.4-release
-          swift-build: 6.4.4-RELEASE
-      - run: swift --version
-      - run: swift test --package-path packages/MediaDecodeXPC -j 4
-      - name: Run both suites through the repository runner
-        shell: bash
-        run: python3 -B tools/test-linux-parsers MediaCrashJournalTests MediaDecodeXPCTests
-      - name: Check optional Linux server
-        if: runner.os == 'Linux'
+          ref: 048887fec5b9ec3c2906215b850089784b70f9f9
+      - name: Prepare public dependencies
         run: |
+          swift --version
+          cargo --version
           sudo apt-get update -qq
-          sudo apt-get install -y libavformat-dev libavcodec-dev libswresample-dev libavutil-dev
-          MEDIA_DECODE_FFMPEG=1 swift build --package-path packages/MediaDecodeXPC --target MediaDecodeServer -j 4
+          sudo apt-get install -y libasound2-dev nasm libfontconfig1-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
+          git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
+          git submodule update --init -- packages/Loom
+          git clone --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios checkout --detach 9dc6a9106a16162e6935e90f8ee39864e4bfd2b1
+          git -C submodules/telegram-ios submodule update --init -- third-party/mtproto-engine
+          echo "TELEGRAM_ENGINE=$RUNNER_TEMP/engine" >> "$GITHUB_ENV"
+      - run: python3 -B tools/portable-client/stage.py --engine "$TELEGRAM_ENGINE"
+      - run: swift build --package-path packages/TelegramUtils -j 4
+      - run: cd "$TELEGRAM_ENGINE" && cargo build --release --manifest-path native/Cargo.toml -j 4
+      - run: swift test --package-path packages/TelegramUtils -j 4
