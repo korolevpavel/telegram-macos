@@ -6,49 +6,26 @@ on:
 permissions:
   contents: read
 jobs:
-  staged:
+  clipboard:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest]
+        os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 70
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: db211997e021ecf5ad3bb5901ce6fc70d8a813c6
-          repository: TelegramMessenger/telegram-macos
+          ref: b3bf33e6d762cd9cf6426133ae0ea7072f34615b
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Prepare Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y libasound2-dev nasm libfontconfig1-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
-          echo "TELEGRAM_ENGINE=$RUNNER_TEMP/engine" >> "$GITHUB_ENV"
-      - name: Keep build paths short for Swift on Windows
-        if: runner.os == 'Windows'
-        run: |
-          "TELEGRAM_ENGINE=D:\eng" >> $env:GITHUB_ENV
-          "SWIFTPM_SCRATCH_PATH=D:\build-chat" >> $env:GITHUB_ENV
-      - name: Fetch public dependencies
-        shell: bash
-        run: |
-          git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
-          git submodule update --init --depth 1 -- packages/Loom
-          git -c core.longpaths=true clone --filter=blob:none --single-branch --branch loom-macos-pin --no-checkout https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
-          git -C submodules/telegram-ios -c core.longpaths=true checkout --detach 9dc6a9106a16162e6935e90f8ee39864e4bfd2b1
-          git -C submodules/telegram-ios submodule update --init -- third-party/mtproto-engine
-      - run: python -B tools/portable-client/stage.py --engine "${{ env.TELEGRAM_ENGINE }}"
-      - run: cargo build --release --manifest-path native/Cargo.toml -j 4
-        working-directory: ${{ env.TELEGRAM_ENGINE }}
-      - run: swift test --package-path packages/PeerMediaUI -j 4
-      - name: Check StarsRules through the portable manifest
-        if: always() && !cancelled()
-        run: swift test --package-path packages/StarsUI -j 4
+      - name: Run the Windows clipboard regression
+        run: swift test --package-path packages/PlatformServices --filter WindowsPasteboardTests -j 4
+      - name: Check the entire PlatformWindows suite through the shared runner
+        run: python3 -B tools/test-linux-parsers PlatformWindowsTests
