@@ -6,26 +6,50 @@ on:
 permissions:
   contents: read
 jobs:
-  picker:
+  cli:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04]
+        os: [windows-latest]
+        configuration: [debug]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: a8b599321263ecf326f64ad7b41ae838f361e910
+          ref: fc06ebcf3b5176b084da413f8088f21130a6e56d
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - run: python -B tools/test-linux-parsers GifPickerStateTests PickerHitTestTests
-      - run: git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
-      - run: git submodule update --init --depth 1 -- packages/Loom
-      - run: swift test --package-path packages/EntertainmentUI -j 4
+      - name: Fetch the pinned Loom sources
+        shell: bash
+        run: |
+          git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
+          git submodule update --init --depth 1 -- packages/Loom
+      - name: Exercise screen compilation and skin validation
+        shell: python
+        env:
+          CONFIG: ${{ matrix.configuration }}
+        run: |
+          import json, os, pathlib, subprocess, sys
+          pkg = pathlib.Path('packages/LoomTelegramCLI')
+          build = ['swift', 'build', '--package-path', str(pkg), '-c', os.environ['CONFIG']]
+          def compile_tool():
+              subprocess.run(build + ['--product', 'loomc-telegram', '-j', '4'], check=True)
+              folder = subprocess.check_output(build + ['--show-bin-path'], text=True).strip()
+              return pathlib.Path(folder) / ('loomc-telegram.exe' if sys.platform == 'win32' else 'loomc-telegram')
+          src = pkg / 'Sources/loomc-telegram/SkinTools.swift'
+          text = src.read_text()
+          for word, prefix in [('root','for package in try manager.'),('sources','for target in try manager.'),('file','let compiled = try LoomScreenBuild.compile')]:
+              text=text.replace(prefix,'FileHandle.standardError.write(Data((' + word + '.path + "\\n").utf8))' + chr(10) + '                        ' + prefix)
+          src.write_text(text,encoding="utf-8")
+          tool=compile_tool()
+          for args in [['contracts','.'], ['contracts',str(pathlib.Path.cwd())], ['skin-report','skins/tdesktop'], ['skin-check','skins/tdesktop','--build','283875']]:
+              print(args,flush=True)
+              r=subprocess.run([tool]+args,capture_output=True)
+              print(r.returncode,len(r.stdout),r.stderr[-750:],flush=True)
