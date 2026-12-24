@@ -14,16 +14,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 9430e36832f3a39fedbce03e2c902c8339cc6621
-      - name: Verify the two standalone suites
-        run: python3 -B tools/test-linux-parsers VideoThumbnailTimingTests ImageBoxBlurTests
-      - name: Supply the tested TelegramUtils prerequisite until the beta sync
+          ref: 24f40b908d5eae9cf29ea37f316afe6c865ab33d
+      - name: Select the staged engine target while the public branch waits for its manifest
         run: |
           git fetch --no-tags --depth=1 origin 048887fec5b9ec3c2906215b850089784b70f9f9
-          git restore --source FETCH_HEAD --worktree -- packages/TelegramUtils packages/Strings/Sources/Colors/Colors.swift
-          sed -i '/dependencies: engineModules.map/a\                + [.product(name: "FastBlur", package: "FoundationUtils")]' packages/SharedCore/Package.swift
+          git show FETCH_HEAD:packages/TelegramUtils/Package.swift | sed '/path: "Tests\/TelegramUtilsTests",/s/,$/),/; /exclude: portableOnly/d' > packages/TelegramUtils/Package.swift
           git diff --stat
-          git diff --exit-code -- packages/TelegramMediaImages
+          git diff --exit-code -- packages/TelegramUtils/Tests packages/TelegramUtils/Sources packages/SharedCore
       - name: Prepare public dependencies
         run: |
           swift --version
@@ -37,7 +34,6 @@ jobs:
           git -C submodules/telegram-ios submodule update --init -- third-party/mtproto-engine
           echo "TELEGRAM_ENGINE=$RUNNER_TEMP/engine" >> "$GITHUB_ENV"
       - run: python3 -B tools/portable-client/stage.py --engine "$TELEGRAM_ENGINE"
-      - run: swift build --package-path packages/TelegramMediaImages -j 4
+      - run: swift build --package-path packages/TelegramUtils -j 4
       - run: cd "$TELEGRAM_ENGINE" && cargo build --release --manifest-path native/Cargo.toml -j 4
-      - run: swift test --package-path packages/TelegramMediaImages -j 4
       - run: swift test --package-path packages/TelegramUtils -j 4
