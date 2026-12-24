@@ -58,6 +58,6 @@ let package = Package(
             dependencies: ["TelegramUtils", "LocalizedDateFormatting", "PeerPresenceRefresh", .product(name: "SharedCore", package: "SharedCore"),
                            .product(name: "LoomCore", package: "Loom"), .product(name: "LoomUI", package: "Loom"), .product(name: "PlatformServices", package: "PlatformServices")],
             path: "Tests/TelegramUtilsTests",
-            exclude: portableOnly ? ["StickerImageTests.swift", "FormatterCacheTests.swift", "PresenceRefreshClockTests.swift"] : []),
+            exclude: portableOnly ? ["StickerImageTests.swift"] : []),
     ]
 )
