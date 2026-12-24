@@ -6,31 +6,29 @@ on:
 permissions:
   contents: read
 jobs:
-  clipboard:
+  screens:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]
+        os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           fetch-depth: 2
-          ref: aca47ad308a2f5c73131c2b0234e2bdde35c36de
+          ref: e2f31b8a4e0e690c369e25836cff7a73dbcb1f91
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        if: runner.os == 'Windows'
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Confirm both original callers drop the local path
-        shell: bash
-        run: |
-          p=packages/PlatformServices/Sources/PlatformLinux/DesktopFileURI.swift
-          git show "HEAD^:$p" > "$p"
-          if swift test --package-path packages/PlatformServices --filter 'testFilesFromAFileManager|testUnusableResponsesFail' -j 4 > /tmp/control.log 2>&1; then exit 1; fi
-          grep 'DesktopPasteboardTests.*XCTAssertEqual failed' /tmp/control.log
-          grep 'PortalFileChooserTests.*XCTAssertEqual failed' /tmp/control.log
-          git restore -- "$p"
-      - name: Check both callers
-        run: swift test --package-path packages/PlatformServices --filter 'DesktopPasteboardTests|PortalFileChooserTests' -j 4
-      - name: Check the entire PlatformLinux suite through the shared runner
-        run: python3 -B tools/test-linux-parsers PlatformLinuxTests
+      - name: Check standalone display support
+        run: swift build --package-path packages/PlatformServices --target PlatformWindows -j 4
+      - name: Exercise Windows monitor fixtures
+        run: swift test --package-path packages/PlatformServices --filter WindowsScreensTests -j 4
+      - name: Run Windows service tests
+        run: python3 -B tools/test-linux-parsers PlatformWindowsTests
