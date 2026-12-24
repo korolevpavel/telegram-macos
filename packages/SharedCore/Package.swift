@@ -163,6 +163,7 @@ if portableOnly {
         .target(
             name: "SharedCore",
             dependencies: engineModules.map { .product(name: $0, package: "TelegramEngine") } + portableModules.map { .product(name: $0, package: $0) }
+                + [.product(name: "FastBlur", package: "FoundationUtils")]
                 + [.product(name: "BuildConfig", package: "BuildConfig"), .product(name: "Colors", package: "Strings"), .product(name: "IdentifiedEquatable", package: "Strings")]),
     ]
 }
