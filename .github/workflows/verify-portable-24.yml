@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: b3bf33e6d762cd9cf6426133ae0ea7072f34615b
+          ref: d41bb762fe32422bd8a7ae8677f101c4426d462c
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
