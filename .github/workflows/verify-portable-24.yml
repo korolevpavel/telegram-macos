@@ -6,29 +6,39 @@ on:
 permissions:
   contents: read
 jobs:
-  screens:
+  inspection:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 2
-          ref: e2f31b8a4e0e690c369e25836cff7a73dbcb1f91
+          repository: korolevpavel/Loom
+          ref: 34d1bbc50fb0a1b17473670332003d8ebc9b0c8d
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Check standalone display support
-        run: swift build --package-path packages/PlatformServices --target PlatformWindows -j 4
-      - name: Exercise Windows monitor fixtures
-        run: swift test --package-path packages/PlatformServices --filter WindowsScreensTests -j 4
-      - name: Run Windows service tests
-        run: python3 -B tools/test-linux-parsers PlatformWindowsTests
+      - name: Run hover and pointer tests
+        shell: bash
+        run: |
+          flags=()
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export MSYS2_ARG_CONV_EXCL=/STACK:
+            flags=(-Xlinker /STACK:8388608)
+          fi
+          swift test -j 4 "${flags[@]}" --filter 'PortableWindowsTests|PortableMenuTests|WindowRouterTests|PortableNativeHitTests'
+      - name: Run portable UI tests
+        if: runner.os == 'Linux'
+        run: |
+          swift test --skip-build --filter 'LoomUIPortableTests\.[A-F]'
+          swift test --skip-build --filter 'LoomUIPortableTests\.[G-M]'
+          swift test --skip-build --filter 'LoomUIPortableTests\.[N-S]'
+          swift test --skip-build --filter 'LoomUIPortableTests\.[T-Z]'
