@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: c3d8f14f7f10e752aed3fee22ea1d66e2001b21e
+          ref: 713be94dba6f67d1517faff863f57e797a4be18e
       - name: Prepare public dependencies
         run: |
           swift --version
