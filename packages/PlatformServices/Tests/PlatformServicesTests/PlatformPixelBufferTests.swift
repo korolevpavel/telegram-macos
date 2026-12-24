@@ -24,6 +24,46 @@ final class PlatformPixelBufferTests: XCTestCase {
         XCTAssertEqual(PlatformImage(data: slice, layout: PlatformPixelLayout(width: 2, height: 1, bytesPerRow: 8, format: .rgba8))?.pixels?.premultipliedRGBA, Data(expected))
     }
 
+    func testPackingHandlesOverlappingRowsAndKeepsSourceBytes() throws {
+        for format in [PlatformPixelFormat.rgba8, .bgra8, .rgba16] {
+            var bytes = Data([91, 92, 93])
+            var rgba = Data()
+            for row in 0 ..< 4 {
+                for column in 0 ..< 3 {
+                    let red = UInt8(row * 3 + column)
+                    let pixel: [UInt8] = [red, 21, 32, 43]
+                    rgba.append(contentsOf: pixel)
+                    switch format {
+                    case .bgra8: bytes.append(contentsOf: [32, 21, red, 43])
+                    case .rgba16: bytes.append(contentsOf: pixel.flatMap { [99, $0] })
+                    default: bytes.append(contentsOf: pixel)
+                    }
+                }
+                bytes.append(255)
+            }
+            let layout = PlatformPixelLayout(width: 3, height: 4, bytesPerRow: 3 * format.bytesPerPixel + 1, offset: 2, format: format, colorSpace: .displayP3)
+            let buffer = try XCTUnwrap(PlatformPixelBuffer(data: bytes.dropFirst(), layout: layout))
+            XCTAssertEqual(buffer.pixels(), PlatformPixels(premultipliedRGBA: rgba, colorSpace: .displayP3))
+            XCTAssertEqual(buffer.data, bytes.dropFirst())
+        }
+    }
+
+    func testWallpaperShadingAndMaskAgreeAtEveryIntensityForSmallAndLargeBuffers() throws {
+        let row = Data((0 ... 255).flatMap { Array(repeating: UInt8($0), count: 4) })
+        let small = try XCTUnwrap(PlatformImage(width: 256, height: 1, pixels: PlatformPixels(premultipliedRGBA: row)))
+        let large = try XCTUnwrap(PlatformImage(width: 256, height: 4, pixels: PlatformPixels(premultipliedRGBA: row + row + row + row)))
+        for alpha in 0 ... 255 {
+            let opacity = CGFloat(alpha) / 255
+            for mask in [false, true] {
+                let one = try XCTUnwrap(small.storage.blackOverlay(opacity: opacity, asMask: mask)?.pixels?.premultipliedRGBA)
+                let four = try XCTUnwrap(large.storage.blackOverlay(opacity: opacity, asMask: mask)?.pixels?.premultipliedRGBA)
+                XCTAssertEqual(four, one + one + one + one)
+            }
+        }
+        let floating = try XCTUnwrap(PlatformPixelBuffer(data: Data(count: 8), layout: PlatformPixelLayout(width: 1, height: 1, bytesPerRow: 8, format: .rgba16Float)))
+        XCTAssertNil(floating.blackOverlay(opacity: 0, asMask: false))
+    }
+
     func testLayoutsThatDoNotFitTheBytesAreRejected() {
         XCTAssertNil(pixels(expected, .rgba8, row: 7))
         XCTAssertNil(pixels(expected, .rgba8, row: 8, height: 2))

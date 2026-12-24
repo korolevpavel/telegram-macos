@@ -58,42 +58,61 @@ public final class PlatformPixelBuffer: PlatformImageStorage {
         guard layout.format != .rgba16Float else { return nil }
         let row = layout.width * 4
         if layout.format == .rgba8, !layout.isOpaque, layout.bytesPerRow == row { return PlatformPixels(premultipliedRGBA: bytes, colorSpace: layout.colorSpace) }
-        let source = [UInt8](bytes), step = layout.format.bytesPerPixel
-        let channels = layout.format == .rgba8 ? [0, 1, 2, 3] : layout.format == .bgra8 ? [2, 1, 0, 3] : [1, 3, 5, 7]
-        var result = [UInt8]()
-        result.reserveCapacity(row * layout.height)
-        for start in stride(from: 0, to: layout.bytesPerRow * layout.height, by: layout.bytesPerRow) {
-            for pixel in stride(from: start, to: start + layout.width * step, by: step) {
-                for channel in 0 ..< 3 { result.append(source[pixel + channels[channel]]) }
-                result.append(layout.isOpaque ? 255 : source[pixel + channels[3]])
+        let step = layout.format.bytesPerPixel
+        let (r, g, b, a) = layout.format == .rgba8 ? (0, 1, 2, 3) : layout.format == .bgra8 ? (2, 1, 0, 3) : (1, 3, 5, 7)
+        var packed = [UInt8](bytes)
+        var output = 0
+        for y in 0 ..< layout.height {
+            var input = y * layout.bytesPerRow
+            let end = input + layout.width * step
+            while input < end {
+                let red = packed[input + r], green = packed[input + g], blue = packed[input + b]
+                let alpha = layout.isOpaque ? 255 : packed[input + a]
+                packed[output] = red
+                packed[output + 1] = green
+                packed[output + 2] = blue
+                packed[output + 3] = alpha
+                output += 4
+                input += step
             }
         }
-        return PlatformPixels(premultipliedRGBA: Data(result), colorSpace: layout.colorSpace)
+        return PlatformPixels(premultipliedRGBA: Data(packed.prefix(output)), colorSpace: layout.colorSpace)
     }
 
     public func blackOverlay(opacity: CGFloat, asMask: Bool) -> PlatformImage? {
-        guard opacity.isFinite, layout.width * 4 <= PlatformPixels.byteLimit / layout.height, let value = pixels() else { return nil }
-        let source = value.premultipliedRGBA
+        guard opacity.isFinite, layout.width * 4 <= PlatformPixels.byteLimit / layout.height, !hasFloatingPointComponents else { return nil }
         let alpha = Int((Float(min(1, max(0, opacity))) * 255).rounded())
         if alpha == 0 && !asMask { return image }
+        guard let value = pixels() else { return nil }
+        let source = value.premultipliedRGBA
         func product(_ x: Int, _ y: Int) -> Int { (x * y + 127) / 255 }
+        func blend(_ coverage: Int) -> UInt8 {
+            if !asMask { return UInt8(product(coverage, 255 - alpha)) }
+            let fill = alpha == 255 ? coverage * coverage / 255 : product(coverage, product(coverage, alpha))
+            return UInt8(255 - coverage + fill)
+        }
+        let table = source.count >= 4096 ? (0 ... 255).map(blend) : nil
+        func apply(_ value: UInt8) -> UInt8 { table?[Int(value)] ?? blend(Int(value)) }
         var result = Data(capacity: source.count)
         let batchSize = 16_384 * 4
         for start in stride(from: source.startIndex, to: source.endIndex, by: batchSize) {
             let length = min(batchSize, source.endIndex - start)
             var bytes = Array(source[start ..< start + length])
-            for i in stride(from: 0, to: length, by: 4) {
-                let coverage = Int(bytes[i + 3])
+            var i = 0
+            while i < length {
+                let coverage = apply(bytes[i + 3])
                 if asMask {
-                    let fill = alpha == 255 ? coverage * coverage / 255 : product(coverage, product(coverage, alpha))
                     bytes[i] = 0
                     bytes[i + 1] = 0
                     bytes[i + 2] = 0
-                    bytes[i + 3] = UInt8(255 - coverage + fill)
+                    bytes[i + 3] = coverage
                 } else {
-                    for c in i ..< i + 3 { bytes[c] = UInt8(product(Int(bytes[c]), 255 - alpha)) }
-                    bytes[i + 3] = UInt8(alpha + product(coverage, 255 - alpha))
+                    bytes[i] = apply(bytes[i])
+                    bytes[i + 1] = apply(bytes[i + 1])
+                    bytes[i + 2] = apply(bytes[i + 2])
+                    bytes[i + 3] = UInt8(alpha) + coverage
                 }
+                i += 4
             }
             result.append(contentsOf: bytes)
         }
