@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  clipboard:
+  journal:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
@@ -18,14 +18,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: d41bb762fe32422bd8a7ae8677f101c4426d462c
+          ref: b5ad9965a11579c79fd52891bd950fa2f3793e44
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Run the Windows clipboard regression
-        run: swift test --package-path packages/PlatformServices --filter WindowsPasteboardTests -j 4
-      - name: Check the entire PlatformWindows suite through the shared runner
-        run: python3 -B tools/test-linux-parsers PlatformWindowsTests
+      - run: swift test --package-path packages/MediaDecodeXPC -j 4
+      - name: Run both suites through the repository runner
+        shell: bash
+        run: python3 -B tools/test-linux-parsers MediaCrashJournalTests MediaDecodeXPCTests
+      - name: Check optional Linux server
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libavformat-dev libavcodec-dev libswresample-dev libavutil-dev
+          MEDIA_DECODE_FFMPEG=1 swift build --package-path packages/MediaDecodeXPC --target MediaDecodeServer -j 4
