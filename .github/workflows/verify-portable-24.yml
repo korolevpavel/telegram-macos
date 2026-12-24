@@ -6,25 +6,39 @@ on:
 permissions:
   contents: read
 jobs:
-  coverage:
+  snapshots:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: b1bed16ecbd38aecd1d3680188ecfd8eadb62202
+          repository: korolevpavel/Loom
+          ref: 1297c99fdc5f0ae5dc73e21d64af27731424aa9b
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - run: swift test --package-path packages/GroupCallScreenUI -j 4
-      - run: swift test --package-path packages/Svg -j 4
-        if: always()
+      - name: Run Loom view and capture tests
+        shell: bash
+        run: |
+          flags=()
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export MSYS2_ARG_CONV_EXCL=/STACK:
+            flags=(-Xlinker /STACK:8388608)
+          fi
+          swift test -j 4 "${flags[@]}" --filter 'PortableLoomViewTests|AutomationSnapshotPlanTests|PortableRowMembersTests|BitmapImageTests'
+      - name: Run portable UI tests
+        if: runner.os == 'Linux'
+        run: |
+          swift test --skip-build --filter 'LoomUIPortableTests\.[A-F]'
+          swift test --skip-build --filter 'LoomUIPortableTests\.[G-M]'
+          swift test --skip-build --filter 'LoomUIPortableTests\.[N-S]'
+          swift test --skip-build --filter 'LoomUIPortableTests\.[T-Z]'
