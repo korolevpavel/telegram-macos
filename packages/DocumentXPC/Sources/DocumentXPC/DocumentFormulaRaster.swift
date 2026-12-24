@@ -44,16 +44,17 @@ public struct DocumentFormulaRaster: Codable {
 
     public func presentation(fontSize: Double, color: DocumentFormulaColor) -> Presentation? {
         guard isValid, fontSize.isFinite, (1...256).contains(fontSize), [color.red, color.green, color.blue, color.alpha].allSatisfy({ $0.isFinite && (0 ... 1).contains($0) }) else { return nil }
-        let source = [UInt8](image.data)
-        var bytes = [UInt8](repeating: 0, count: source.count)
+        var bytes = [UInt8](image.data)
         func byte(_ value: Double) -> UInt32 { UInt32((value * 255).rounded()) }
         let channels = (byte(color.red), byte(color.green), byte(color.blue), byte(color.alpha))
-        for offset in stride(from: 0, to: source.count, by: 4) {
-            let coverage = UInt32(source[offset + 3]) * channels.3
+        var offset = 0
+        while offset < bytes.count {
+            let coverage = UInt32(bytes[offset + 3]) * channels.3
             bytes[offset] = UInt8((channels.0 * coverage + 32512) / 65025)
             bytes[offset + 1] = UInt8((channels.1 * coverage + 32512) / 65025)
             bytes[offset + 2] = UInt8((channels.2 * coverage + 32512) / 65025)
             bytes[offset + 3] = UInt8((coverage + 127) / 255)
+            offset += 4
         }
         let scale = fontSize * 1.12 / self.fontSize
         let rendered = DocumentImagePreview(data: Data(bytes), width: image.width, height: image.height, size: image.size)

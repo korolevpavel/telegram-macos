@@ -64,16 +64,22 @@ public extension DocumentSubject {
         guard DocumentLimits.validPixels(width: width, height: height, bytesPerRow: bytesPerRow),
               bgra.count >= height * bytesPerRow else { return nil }
         var pixels = [UInt8](bgra.prefix(height * bytesPerRow))
-        var left = width, top = height, right = 0, bottom = 0
-        for y in 0 ..< height {
-            for x in 0 ..< width where pixels[y * bytesPerRow + x * 4 + 3] > 8 {
-                left = min(left, x)
-                right = max(right, x + 1)
-                top = min(top, y)
-                bottom = y + 1
-            }
+        func visible(_ x: Int, _ y: Int) -> Bool { pixels[y * bytesPerRow + x * 4 + 3] > 8 }
+        func hasSubject(_ y: Int) -> Bool { (0 ..< width).contains { visible($0, y) } }
+        let rows = 0 ..< height
+        guard let top = rows.first(where: hasSubject), let last = rows.last(where: hasSubject) else { return nil }
+        let bottom = last + 1
+        var left = width, right = 0
+        func expand(_ y: Int) {
+            if let x = (0 ..< left).first(where: { visible($0, y) }) { left = x }
+            if let x = (right ..< width).last(where: { visible($0, y) }) { right = x + 1 }
         }
-        guard left < right else { return nil }
+        expand(last)
+        for y in top ..< last {
+            if left == 0 && right == width { break }
+            expand(y)
+        }
+
         let cropWidth = right - left, cropHeight = bottom - top
         let x = CGFloat(left) / CGFloat(width), y = 1 - CGFloat(bottom) / CGFloat(height)
         let rect = CGRect(origin: CGPoint(x: x, y: y), size: CGSize(width: CGFloat(cropWidth) / CGFloat(width), height: CGFloat(cropHeight) / CGFloat(height)))
@@ -81,8 +87,10 @@ public extension DocumentSubject {
         var rgba = Data(capacity: subject.width * subject.height * 4)
         for y in top ..< bottom {
             let start = y * bytesPerRow + left * 4, end = start + subject.width * 4
-            for offset in stride(from: start, to: end, by: 4) {
+            var offset = start
+            while offset < end {
                 pixels.swapAt(offset, offset + 2)
+                offset += 4
             }
             rgba.append(contentsOf: pixels[start ..< end])
         }
