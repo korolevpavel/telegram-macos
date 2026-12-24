@@ -69,8 +69,10 @@ enum PhoneNumberScanner {
                 candidate.parenthesized = candidate.groups.count
                 next += 1
             }
-            if !candidate.groups.isEmpty { candidate.separators.append(separator) }
-            candidate.groups.append(digits ..< (opens ? next - 1 : next))
+            if candidate.groups.count <= maximumGroups {
+                if !candidate.groups.isEmpty { candidate.separators.append(separator) }
+                candidate.groups.append(digits ..< (opens ? next - 1 : next))
+            }
             cursor = next
             candidate.end = next
         }
@@ -79,16 +81,32 @@ enum PhoneNumberScanner {
 
     private static func numberEnd(_ units: [UInt16], _ candidate: Candidate) -> Int? {
         let count = candidate.groups.count
+        if !candidate.hasPlus {
+            guard count <= maximumGroups, count > 1 || candidate.groups[0].count == 11, endsCleanly(units, at: candidate.end) else { return nil }
+        }
+        let limit = candidate.hasPlus ? 15 : 17
+        var digits: [Int] = []
+        digits.reserveCapacity(limit)
+        var kept = 0
+        for group in candidate.groups.prefix(maximumGroups) {
+            guard group.count <= limit - digits.count else { break }
+            for index in group { digits.append(Int(units[index]) - 0x30) }
+            kept += 1
+        }
         if candidate.hasPlus {
-            for kept in stride(from: min(count, maximumGroups), to: 0, by: -1) {
+            while kept > 0 {
+                defer {
+                    kept -= 1
+                    digits.removeLast(candidate.groups[kept].count)
+                }
                 let isWhole = kept == count
                 guard isWhole || isSpace(candidate.separators[kept - 1]) else { continue }
                 let end = isWhole ? candidate.end : candidate.groups[kept - 1].upperBound + (candidate.parenthesized == kept - 1 ? 1 : 0)
-                if isInternational(digits(units, candidate.groups[..<kept])), !isWhole || endsCleanly(units, at: end) { return end }
+                if isInternational(digits), !isWhole || endsCleanly(units, at: end) { return end }
             }
             return nil
         }
-        guard count <= maximumGroups, endsCleanly(units, at: candidate.end), isNational(units, candidate) else { return nil }
+        guard kept == count, isNational(digits, candidate) else { return nil }
         return candidate.end
     }
 
@@ -105,8 +123,7 @@ enum PhoneNumberScanner {
         return false
     }
 
-    private static func isNational(_ units: [UInt16], _ candidate: Candidate) -> Bool {
-        let digits = digits(units, candidate.groups[...])
+    private static func isNational(_ digits: [Int], _ candidate: Candidate) -> Bool {
         let sizes = candidate.groups.map(\.count)
         guard sizes.count > 1 else { return digits.count == 11 && digits[0] == 8 && (digits[1] == 9 || digits[1 ... 3] == [8, 0, 0]) }
         guard Set(candidate.separators.dropFirst(sizes[0] == 1 ? 1 : 0).filter { $0 != 0 }).count < 3 else { return false }
@@ -127,10 +144,6 @@ enum PhoneNumberScanner {
             return sizes.count > 2 ? Array(sizes.prefix(3)) != [2, 2, 4] : area == 0
         }
         return area == 0 && (2 ... 3).contains(sizes[0]) && Array(sizes.dropFirst()) == [3, 2, 2]
-    }
-
-    private static func digits(_ units: [UInt16], _ groups: ArraySlice<Range<Int>>) -> [Int] {
-        groups.flatMap { units[$0].map { Int($0) - 0x30 } }
     }
 
     private static func startsCleanly(_ units: [UInt16], at start: Int) -> Bool {

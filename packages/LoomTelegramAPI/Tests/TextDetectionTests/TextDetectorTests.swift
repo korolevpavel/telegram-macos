@@ -15,6 +15,14 @@ final class TextDetectorTests: XCTestCase {
         XCTAssertNil(TextDetector.firstLink(in: "call +1 415 555 2671"))
     }
 
+    func testFirstPortableLinkSkipsEmptyRangesAndUsesTextOrder() {
+        let empty = ("", NSRange(location: 0, length: 0))
+        XCTAssertNil(TextDetector.firstPortableLink([empty]))
+        XCTAssertEqual(TextDetector.firstPortableLink([
+            ("example.com", NSRange(location: 20, length: 11)), empty, ("t.me", NSRange(location: 3, length: 4))
+        ]), 3 ..< 7)
+    }
+
     func testFirstLinkCoversAWholeClipboardAddress() {
         for value in ["https://example.com/a?b=c", "example.com", "http://example.com"] {
             XCTAssertEqual(TextDetector.firstLink(in: value), 0 ..< value.utf16.count, value)

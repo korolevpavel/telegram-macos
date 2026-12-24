@@ -28,8 +28,13 @@ public enum TextDetector {
         #if canImport(Darwin)
         return linkDetector?.firstMatch(in: text, options: [], range: NSRange(location: 0, length: text.utf16.count)).flatMap(detected)?.range
         #else
-        return matches(in: text, links: true, phoneNumbers: false).first?.range
+        return firstPortableLink(detectedTextLinks(in: text))
         #endif
+    }
+
+    static func firstPortableLink(_ links: [(text: String, range: NSRange)]) -> Range<Int>? {
+        links.lazy.map(\.range).filter { $0.length > 0 }
+            .min { $0.location < $1.location }.map { $0.location ..< $0.upperBound }
     }
 
     static func portableMatches(in text: String, links: [NSRange], phoneNumbers: Bool) -> [DetectedText] {

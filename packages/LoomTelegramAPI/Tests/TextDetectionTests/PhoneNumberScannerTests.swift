@@ -45,6 +45,17 @@ final class PhoneNumberScannerTests: XCTestCase {
         XCTAssertEqual(numbers("5 +1 415 555 2671"), ["+1 415 555 2671"])
     }
 
+    func testGroupAndDigitLimitsKeepTheSameBoundaries() {
+        let prefix = "+49 1 2 3 4 5 6 7 8"
+        XCTAssertEqual(numbers(prefix + " 9 10"), [prefix])
+        XCTAssertEqual(numbers("+49-1-2-3-4-5-6-7-8-9-10"), [])
+        XCTAssertEqual(numbers("0049 1 2 3 4 5 6 7 8 9 10"), [])
+        XCTAssertEqual(numbers("0049 1234567890123"), ["0049 1234567890123"])
+        XCTAssertEqual(numbers("0049 12345678901234"), [])
+        let tail = String(repeating: "1", count: 100_000)
+        XCTAssertEqual(numbers("+1 (415) 555-2671 " + tail + ", 89161234567"), ["+1 (415) 555-2671", "89161234567"])
+    }
+
     func testLongInputStaysLinear() {
         for text in ["1", "1 ", "(", "+1 ", "(1", "+1 415 555 2671 "].map({ String(repeating: $0, count: 100_000) }) {
             let started = Date()
