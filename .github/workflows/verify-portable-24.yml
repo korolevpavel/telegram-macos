@@ -6,41 +6,26 @@ on:
 permissions:
   contents: read
 jobs:
-  dialogs:
+  export:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 2
-          ref: d1211c0e78bcb23c982ebf5ca231072026d734e4
+          ref: 4891f3d22cb1248284e68eda7cf25706febfb7f5
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Reproduce the dropped Telegram URL on the parent with the new test
-        shell: python
-        run: |
-          import pathlib, subprocess
-          path = pathlib.Path('packages/PlatformServices/Sources/PlatformWindows/WindowsClipboardFormat.swift')
-          original = path.read_bytes()
-          try:
-              path.write_bytes(subprocess.check_output(['git', 'show', 'HEAD^:' + path.as_posix()]))
-              run = subprocess.run(['swift','test','--package-path','packages/PlatformServices','--filter','testTextDropsOneInitialByteOrderMarkAndStopsAtNUL','-j','4'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-              text = run.stdout.decode(errors='replace')
-              print(ascii(text[-4500:]))
-              assert run.returncode and 'XCTAssertEqual failed' in text and 'tg://resolve' in text
-          finally:
-              path.write_bytes(original)
-      - name: Run pasteboard checks
-        run: swift test --package-path packages/PlatformServices --filter WindowsPasteboardTests -j 4
-      - name: Run the Windows service tests
-        run: python3 -B tools/test-linux-parsers PlatformWindowsTests
+      - name: Run both portable ImageCanvasUI targets
+        run: swift test --package-path packages/ImageCanvasUI -j 4
+      - name: Repeat the two exports in one process
+        run: swift test --skip-build --package-path packages/ImageCanvasUI --filter 'testSoundWithoutItsTrackFails|testEmptyTracksAreLeftOut'
