@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  dialogs:
+  recognition:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
@@ -18,14 +18,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 2ceffa0a36d2302fd20d7dd5ee4108171fe1747d
+          fetch-depth: 2
+          ref: 72dceaa33416c18f9597ec2d08d713ef8e966f56
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Run the Windows dialogs regression
-        run: swift test --package-path packages/PlatformServices --filter 'WindowsFile(Dialog|Panels)Tests' -j 4
-      - name: Check the entire PlatformWindows suite through the shared runner
-        run: python3 -B tools/test-linux-parsers PlatformWindowsTests
+      - name: Fetch the pinned Loom sources
+        shell: bash
+        run: |
+          git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
+          git submodule update --init --depth 1 -- packages/Loom
+      - name: Confirm that the old helper refuses the same request
+        shell: bash
+        run: |
+          file=packages/DocumentXPC/Sources/DocumentPortableServer/PortableDocumentService.swift
+          git show efe48301f6a9d4351c334643c1964003f294337c:"$file" > "$file"
+          if swift test --package-path packages/DocumentXPC -j 4 --filter testQRRecognitionThroughTheHelper > old.log 2>&1; then
+            echo "Unexpected success"
+            exit 1
+          fi
+          tail -30 old.log
+          grep -E 'XCTAssertEqual failed|XCTUnwrap failed' old.log
+          git restore --worktree -- "$file"
+      - name: Run DocumentXPC with all three isolated helpers
+        run: swift test --package-path packages/DocumentXPC -j 4
