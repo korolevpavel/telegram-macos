@@ -18,8 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          repository: TelegramMessenger/telegram-macos
-          ref: d05291e7213054b7948b5cf669442a3c93e48641
+          ref: 25108d6cfb5ee7b96caaadafdbc53fb4d7b38b7a
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
