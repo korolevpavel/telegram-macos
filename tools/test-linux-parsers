@@ -118,7 +118,7 @@ SUITES = [
     {"package": "PeerModerationUI", "suite": "ModerationRulesTests", "submodules": []},
     {"package": "StoriesUI", "suite": "StoryRulesTests", "submodules": ["packages/Loom"], "optimized": False},
     {"package": "DataUsageUI", "suite": "DataUsageRulesTests", "submodules": []},
-    {"package": "GroupCallScreenUI", "suite": "GroupCallScreenUITests", "submodules": [], "platform": "linux"},
+    {"package": "GroupCallScreenUI", "suite": "GroupCallScreenUITests", "submodules": []},
     {"package": "HTMLBubbles", "suite": "HTMLBubblePolicyTests", "submodules": []},
     {"package": "MediaRecorder", "suite": "VideoMessageRulesTests", "submodules": []},
     {"package": "MediaRecorder", "suite": "VoiceRecordingTests", "submodules": []},
