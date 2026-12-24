@@ -71,6 +71,23 @@ final class PortablePictureEnhancementTests: XCTestCase {
         try check(steps, samples: [50, 50, 106, 158, 205, 205, 205])
     }
 
+    func testTransparentSamplesAndRowBreaksSeparateEdges() throws {
+        let dark: [UInt8] = [42, 18, 9, 64], light: [UInt8] = [125, 180, 95, 192]
+        let clear: [UInt8] = [0, 0, 0, 0]
+        let probe = try ramp(0, 255)
+        func adjusted(_ bytes: [UInt8], width: Int) throws -> [UInt8] {
+            let pixels = PlatformPixels(premultipliedRGBA: Data(bytes))
+            let image = try XCTUnwrap(PlatformImage(width: width, height: bytes.count / (4 * width), pixels: pixels))
+            let enhancer = try XCTUnwrap(pictures.picture(image).enhancer())
+            return try render(enhancer.enhance(probe))
+        }
+        let separated = try adjusted(dark + clear + light, width: 3)
+        XCTAssertEqual(try adjusted(dark + clear + light, width: 1), separated)
+        XCTAssertEqual(try adjusted(clear + dark + light + clear, width: 2), separated)
+        XCTAssertNotEqual(try adjusted(dark + light, width: 2), separated)
+        XCTAssertEqual(try adjusted(dark + light, width: 1), try adjusted(dark + light, width: 2))
+    }
+
     func testNonOpaqueFramesRemainPremultiplied() throws {
         let first = try ramp(15, 78)
         let adjustment = try XCTUnwrap(first.enhancer())

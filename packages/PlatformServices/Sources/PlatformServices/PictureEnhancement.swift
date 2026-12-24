@@ -14,34 +14,35 @@ struct PictureEnhancement {
         var histogram = [Int](repeating: 0, count: 256)
         var samples = 0, chroma = 0
         var above = [Int](repeating: -1, count: width)
-        var left = -1, detail = 0
+        var detail = 0
         func edge(_ current: Int, _ previous: Int) -> Int {
             guard previous >= 0 else { return 0 }
             let change = max(0, abs(current - previous) - 3)
             return change * change
         }
-        for i in stride(from: pixels.startIndex, to: pixels.endIndex, by: 4) {
-            let alpha = Int(pixels[i + 3])
-            let x = ((i - pixels.startIndex) / 4) % width
-            if x == 0 { left = -1 }
-            guard alpha > 0 else {
-                left = -1
-                above[x] = -1
-                continue
+        let bytes = [UInt8](pixels)
+        for y in 0 ..< image.height {
+            var left = -1
+            for x in 0 ..< width {
+                let i = (y * width + x) * 4
+                let alpha = Int(bytes[i + 3])
+                guard alpha > 0 else {
+                    left = -1
+                    above[x] = -1
+                    continue
+                }
+                let red = Int(bytes[i]), green = Int(bytes[i + 1]), blue = Int(bytes[i + 2])
+                let r = min(red, alpha), g = min(green, alpha), b = min(blue, alpha)
+                histogram[r] += 1
+                histogram[g] += 1
+                histogram[b] += 1
+                let brightness = (red + 2 * green + blue) / 4
+                detail += edge(brightness, left) + edge(brightness, above[x])
+                left = brightness
+                above[x] = brightness
+                chroma += max(r, g, b) - min(r, g, b)
+                samples += 1
             }
-            var low = alpha, high = 0
-            for channel in 0 ..< 3 {
-                let value = min(alpha, Int(pixels[i + channel]))
-                histogram[value] += 1
-                low = min(low, value)
-                high = max(high, value)
-            }
-            let brightness = (Int(pixels[i]) + 2 * Int(pixels[i + 1]) + Int(pixels[i + 2])) / 4
-            detail += edge(brightness, left) + edge(brightness, above[x])
-            left = brightness
-            above[x] = brightness
-            chroma += high - low
-            samples += 1
         }
         guard samples > 0 else { return nil }
         func quantile(_ fraction: Double) -> Float {
