@@ -6,44 +6,65 @@ on:
 permissions:
   contents: read
 jobs:
-  package:
+  cli:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-24.04]
-        target: [DataUsageUI, TelegramUtils]
+        configuration: [debug, release]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 65
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: ${{ matrix.target == 'DataUsageUI' && '6ac67928c52ba32f1cefa047422b9c671a14e43d' || '5a3f7ecbcf4fb60d7d3df0f7da6b2468a088440f' }}
+          ref: fc06ebcf3b5176b084da413f8088f21130a6e56d
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Prepare Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y libasound2-dev nasm libfontconfig1-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
-          echo "TELEGRAM_ENGINE=$RUNNER_TEMP/engine" >> "$GITHUB_ENV"
-      - name: Keep build paths short for Swift on Windows
-        if: runner.os == 'Windows'
-        run: |
-          "TELEGRAM_ENGINE=D:\eng" >> $env:GITHUB_ENV
-          "SWIFTPM_SCRATCH_PATH=D:\build-chat" >> $env:GITHUB_ENV
-      - name: Fetch public dependencies
+      - name: Fetch the pinned Loom sources
         shell: bash
         run: |
           git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
           git submodule update --init --depth 1 -- packages/Loom
-          git -c core.longpaths=true clone --filter=blob:none --single-branch --branch loom-macos-pin --no-checkout https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
-          git -C submodules/telegram-ios -c core.longpaths=true checkout --detach 9dc6a9106a16162e6935e90f8ee39864e4bfd2b1
-          git -C submodules/telegram-ios submodule update --init -- third-party/mtproto-engine
-      - run: python -B tools/engine/stage.py "${{ env.TELEGRAM_ENGINE }}"
-      - run: python -B tools/test-linux-packages ${{ matrix.target }}
+      - name: Exercise screen compilation and skin validation
+        shell: python
+        env:
+          CONFIG: ${{ matrix.configuration }}
+        run: |
+          import json, os, pathlib, subprocess, sys
+          pkg = pathlib.Path('packages/LoomTelegramCLI')
+          build = ['swift', 'build', '--package-path', str(pkg), '-c', os.environ['CONFIG']]
+          def compile_tool():
+              subprocess.run(build + ['--product', 'loomc-telegram', '-j', '4'], check=True)
+              folder = subprocess.check_output(build + ['--show-bin-path'], text=True).strip()
+              return pathlib.Path(folder) / ('loomc-telegram.exe' if sys.platform == 'win32' else 'loomc-telegram')
+          if sys.platform == 'win32':
+              manifest = pkg / 'Package.swift'
+              saved = manifest.read_bytes()
+              try:
+                  text = saved.decode()
+                  line = next(line for line in text.splitlines() if '/STACK:' in line)
+                  manifest.write_text(text.replace(line, '            linkerSettings: []),'), encoding='utf-8')
+                  old = compile_tool()
+                  r = subprocess.run([old, 'contracts', '.'], stdout=subprocess.PIPE)
+                  print('Without the stack setting', hex(r.returncode & 0xffffffff), len(r.stdout), flush=True)
+                  if r.returncode and (r.returncode & 0xffffffff) != 0xc00000fd:
+                      r.check_returncode()
+              finally:
+                  manifest.write_bytes(saved)
+          tool = compile_tool()
+          result = subprocess.check_output([tool, 'contracts', '.'])
+          records = json.loads(result)
+          print('Screen contracts', len(records), flush=True)
+          assert isinstance(records, dict) and len(records) == 598 and not any(i.startswith("wallet.") for i in records)
+          report = subprocess.check_output([tool, 'skin-report', 'skins/tdesktop'])
+          print('Skin report bytes', len(report), flush=True)
+          assert report.strip()
+          subprocess.run([tool, 'skin-check', 'skins/tdesktop', '--build', '283875'], check=True)
+          assert subprocess.check_output([tool, 'skin-contracts', '--markdown']).strip()
+          subprocess.run(['git', 'diff', '--exit-code', '--', str(pkg)], check=True)
