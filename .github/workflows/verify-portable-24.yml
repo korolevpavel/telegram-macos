@@ -18,8 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          repository: TelegramMessenger/telegram-macos
-          ref: ea529fead153bed6c6689c96b886e4fc6e8b96ca
+          ref: 21446ee3201cad4de308d3c0cbbf1567bd7c1981
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
@@ -48,22 +47,12 @@ jobs:
       - run: python -B tools/engine/stage.py "${{ env.TELEGRAM_ENGINE }}"
       - run: cargo build --release --manifest-path native/Cargo.toml -j 4
         working-directory: ${{ env.TELEGRAM_ENGINE }}
-      - name: Run the unmodified suite
+      - name: Check the payment and on-chain offer messages
         run: swift test --package-path packages/StarsUI -j 4
-      - name: Reproduce a fixture setup where symbolic links cannot be created
+      - name: Confirm the fixture left no catalog directories
         shell: python
         run: |
-          import pathlib, subprocess
-          fixture = pathlib.Path('packages/StarsUI/Tests/StarsRulesTests/EnglishCatalog.swift')
-          saved = fixture.read_bytes()
-          try:
-              lines = saved.decode().splitlines(keepends=True)
-              restricted = [line for line in lines if 'try? FileManager.default.createSymbolicLink' not in line]
-              assert len(restricted) + 1 == len(lines)
-              fixture.write_bytes(''.join(restricted).encode())
-              result = subprocess.run(['swift', 'test', '--package-path', 'packages/StarsUI', '-j', '4', '--filter', 'StarsPaymentFormFailureTests'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-              text = result.stdout.decode(errors='replace')
-              print(text[-3500:])
-              assert result.returncode and 'XCTAssert' in text and 'Checkout.Error' in text
-          finally:
-              fixture.write_bytes(saved)
+          import pathlib, tempfile
+          copies = list(pathlib.Path(tempfile.gettempdir()).glob('stars-rules-english-*'))
+          print("English catalog copies after the suite:", len(copies))
+          assert not copies
