@@ -2,7 +2,7 @@ import Foundation
 import Strings
 @_exported import struct PlatformServices.PlatformColor
 import PlatformServices
-#if os(macOS)
+#if canImport(PlatformColorMac)
 @_exported import PlatformColorMac
 #endif
 
@@ -50,7 +50,7 @@ public extension PlatformColor {
             let rgb = CalibratedRGB.decode(channels)
             return PlatformColor(red: rgb[0], green: rgb[1], blue: rgb[2], alpha: alpha)
         }
-        #if os(macOS)
+        #if canImport(PlatformColorMac)
         if let converted = convertedToSRGBUsingColorSync() { return converted }
         #endif
         return convertedToSRGB() ?? PlatformColor(red: channels[0], green: channels[1], blue: channels[2], alpha: alpha)

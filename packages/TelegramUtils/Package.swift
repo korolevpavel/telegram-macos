@@ -3,6 +3,12 @@
 import PackageDescription
 import Foundation
 
+#if os(macOS)
+let portableOnly = ProcessInfo.processInfo.environment["LOOM_PORTABLE"] == "1"
+#else
+let portableOnly = true
+#endif
+
 let common: [Target.Dependency] = [
     .product(name: "SharedCore", package: "SharedCore"),
 ]
@@ -19,7 +25,6 @@ let package = Package(
     ],
     dependencies: [
         .package(name: "Loom", path: "../Loom"),
-        .package(name: "PlatformMac", path: "../PlatformMac"),
         .package(name: "PlatformServices", path: "../PlatformServices"),
         .package(name: "SharedCore", path: "../SharedCore"),
         .package(name: "TelegramContext", path: "../TelegramContext"),
@@ -51,19 +56,8 @@ let package = Package(
         .testTarget(
             name: "TelegramUtilsTests",
             dependencies: ["TelegramUtils", "LocalizedDateFormatting", "PeerPresenceRefresh", .product(name: "SharedCore", package: "SharedCore"),
-                           .product(name: "LoomCore", package: "Loom"), .product(name: "LoomUI", package: "Loom"), .product(name: "PlatformMac", package: "PlatformMac"), .product(name: "PlatformServices", package: "PlatformServices")],
-            path: "Tests/TelegramUtilsTests"),
+                           .product(name: "LoomCore", package: "Loom"), .product(name: "LoomUI", package: "Loom"), .product(name: "PlatformServices", package: "PlatformServices")],
+            path: "Tests/TelegramUtilsTests",
+            exclude: portableOnly ? ["StickerImageTests.swift", "FormatterCacheTests.swift", "PresenceRefreshClockTests.swift"] : []),
     ]
 )
-
-#if os(macOS)
-let portableOnly = ProcessInfo.processInfo.environment["LOOM_PORTABLE"] == "1"
-#else
-let portableOnly = true
-#endif
-if portableOnly {
-    let portable = ["PeerPresenceRefresh", "LocalizedDateFormatting", "RepliesPeerIds"]
-    package.products = portable.map { .library(name: $0, targets: [$0]) }
-    package.dependencies = [.package(name: "SharedCore", path: "../SharedCore")]
-    package.targets = portable.map { .target(name: $0, dependencies: common) }
-}

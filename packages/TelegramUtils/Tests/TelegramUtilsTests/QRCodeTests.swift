@@ -1,6 +1,6 @@
 import FoundationUtils
 import LoomCore
-import PlatformMac
+import LoomUI
 import PlatformServices
 import XCTest
 @testable import TelegramUtils
@@ -11,8 +11,8 @@ final class QRCodeTests: XCTestCase {
             let code = try XCTUnwrap(QRCodeEncoder(payload, correction: .medium))
             for side in [186, 256, 768] {
                 let drawn = try XCTUnwrap(QRCode.image(payload, ink: .black, paper: .white, emblem: nil, side: CGFloat(side), radius: 10, scale: 2))
-                let image = PlatformImage(drawn)
-                let pixels = [UInt8](try XCTUnwrap(image.pixels).premultipliedRGBA)
+                let image = try XCTUnwrap(LoomImage(drawn, size: CGSize(width: side, height: side)).pixels)
+                let pixels = [UInt8](image.premultipliedRGBA)
                 XCTAssertEqual([image.width, image.height], [side * 2, side * 2])
                 let count = code.size + 2, module = side * 2 / count, inset = (side * 2 - module * count) / 2 + module / 2
                 let roundedCorners = [0, 6, code.size - 7, code.size - 1]
