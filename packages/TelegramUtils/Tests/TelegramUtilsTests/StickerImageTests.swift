@@ -77,21 +77,16 @@ final class StickerImageTests: XCTestCase {
             let disposable = (signal |> take(1) |> deliverOnMainQueue).start(next: { transformation in
                 XCTAssertFalse(transformation.data.fullSizeComplete)
                 XCTAssertEqual(transformation.data.thumbnailData, Data([UInt8(index + 3)]))
-                if let image = transformation.execute(arguments, transformation.data)?.makeImage(),
-                   let pixels = LoomImage(image, size: arguments.boundingSize).pixels, pixels.width > 26, pixels.height > 24 {
-                    let center = (24 * pixels.width + 26) * 4
-                    let alpha = Int(pixels.premultipliedRGBA[center + 3])
-                    let green = Int(pixels.premultipliedRGBA[center + 1])
-                    XCTAssertGreaterThan(alpha * 10, 7 * 255)
-                    if index == 0 {
-                        XCTAssertGreaterThan(green * 10, 7 * alpha)
-                    } else {
-                        XCTAssertLessThan(green * 5, alpha)
-                    }
-                } else {
-                    XCTFail("Expected a rendered thumbnail")
-                }
-                rendered.fulfill()
+                defer { rendered.fulfill() }
+                guard let image = transformation.execute(arguments, transformation.data)?.makeImage(),
+                      let pixels = LoomImage(image, size: arguments.boundingSize).pixels,
+                      pixels.width > 26, pixels.height > 24 else { return XCTFail("Expected a rendered thumbnail") }
+                let center = (24 * pixels.width + 26) * 4
+                let alpha = Int(pixels.premultipliedRGBA[center + 3])
+                let green = Int(pixels.premultipliedRGBA[center + 1])
+                XCTAssertGreaterThan(alpha * 10, 7 * 255)
+                if index == 0 { XCTAssertGreaterThan(green * 10, 7 * alpha) }
+                else { XCTAssertLessThan(green * 5, alpha) }
             })
             wait(for: [rendered], timeout: 8)
             disposable.dispose()
