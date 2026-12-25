@@ -69,10 +69,11 @@ public extension PlatformListedScreenSharing {
         var known: [PlatformShareSource] = []
         let watch = PlatformWatch(queue: .main, handler: handler)
         watch.follow(repeatReading { [weak watch, self] in
-            guard let watch else { return }
-            let current = currentSources()
-            known = Self.keepingPlaces(of: known, in: current.windows)
-            watch.refresh { $0(current.screens + known) }
+            watch?.refresh { reply in
+                let current = currentSources()
+                known = Self.keepingPlaces(of: known, in: current.windows)
+                reply(current.screens + known)
+            }
         })
         return watch
     }

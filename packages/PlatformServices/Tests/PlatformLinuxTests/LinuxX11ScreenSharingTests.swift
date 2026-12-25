@@ -40,12 +40,6 @@ final class LinuxX11ScreenSharingTests: XCTestCase {
         PlatformShareSource(id: "desktop_capturer_window_\(number)", kind: .window, title: title ?? "Window \(number)", pixelWidth: 800, pixelHeight: 600)
     }
 
-    private func finishDelivery() {
-        let delivered = expectation(description: "The main queue is empty")
-        DispatchQueue.main.async { delivered.fulfill() }
-        wait(for: [delivered], timeout: 10)
-    }
-
     func testScreensAreNamedAndOrderedAsThoseOfPlatformScreens() {
         system.monitors = [
             monitor(303, "DP-2", x: 2560, width: 1920), monitor(101, "DP-1", x: 0, width: 2560, height: 1440, isPrimary: true),
@@ -103,7 +97,9 @@ final class LinuxX11ScreenSharingTests: XCTestCase {
         func update(_ windows: [LinuxX11ShareWindow]) {
             system.windows = windows
             read()
-            finishDelivery()
+            let delivered = expectation(description: "The main queue is empty")
+            DispatchQueue.main.async { delivered.fulfill() }
+            wait(for: [delivered], timeout: 10)
         }
         update([window(1), window(2)])
         update([window(2), window(1)])
@@ -113,7 +109,8 @@ final class LinuxX11ScreenSharingTests: XCTestCase {
         XCTAssertEqual(lists.count, 2)
         observation.cancel()
         XCTAssertEqual(reading, 0)
-        update([])
+        system.willRead = { XCTFail("Read sources after cancellation") }
+        withExtendedLifetime(observation) { update([]) }
         XCTAssertEqual(lists.count, 2)
     }
 
