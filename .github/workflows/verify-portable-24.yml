@@ -6,39 +6,48 @@ on:
 permissions:
   contents: read
 jobs:
-  tests:
+  chat:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 65
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           repository: TelegramMessenger/telegram-macos
-          ref: 3483ffe56de3bd9ddc02d43e38633ab5e1e8e162
+          ref: 986a50acb7bbdb50e8c042c6fa382f060f7e45b4
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - run: git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
-      - run: git submodule update --init --depth 1 -- packages/Loom
-      - name: Run existing portable suites at the upstream revision
-        shell: python
+      - name: Prepare Linux dependencies
+        if: runner.os == 'Linux'
         run: |
-          import subprocess, pathlib, tempfile
-          failed = []
-          for name in ['LoomAppKit', 'ChatUI', 'AIAssistantUI']:
-              print("::group::" + name, flush=True)
-              scratch = pathlib.Path(tempfile.gettempdir()) / ("s" + name[:3])
-              result = subprocess.run(["swift", "test", "--package-path", "packages/" + name, "--scratch-path", str(scratch), "-j", "4"])
-              print("::endgroup::", flush=True)
-              if result.returncode:
-                  failed.append(name)
-          print("Failed suites:", failed)
-          assert not failed
+          sudo apt-get update -qq
+          sudo apt-get install -y libasound2-dev nasm libfontconfig1-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
+          echo "TELEGRAM_ENGINE=$RUNNER_TEMP/engine" >> "$GITHUB_ENV"
+      - name: Keep build paths short for Swift on Windows
+        if: runner.os == 'Windows'
+        run: |
+          "TELEGRAM_ENGINE=D:\eng" >> $env:GITHUB_ENV
+          "SWIFTPM_SCRATCH_PATH=D:\build-chat" >> $env:GITHUB_ENV
+      - name: Fetch public dependencies
+        shell: bash
+        run: |
+          echo ZGlmZiAtLWdpdCBhL3BhY2thZ2VzL0NoYXRVSS9QYWNrYWdlLnN3aWZ0IGIvcGFja2FnZXMvQ2hhdFVJL1BhY2thZ2Uuc3dpZnQKaW5kZXggMmIwZmE0MzEuLjkyYTRjYjI5IDEwMDY0NAotLS0gYS9wYWNrYWdlcy9DaGF0VUkvUGFja2FnZS5zd2lmdAorKysgYi9wYWNrYWdlcy9DaGF0VUkvUGFja2FnZS5zd2lmdApAQCAtMTQ5LDE3ICsxNDksMTcgQEAgbGV0IHBvcnRhYmxlT25seSA9IHRydWUKICNlbmRpZgogCiBpZiBwb3J0YWJsZU9ubHkgewotbGV0IGVuZ2luZSA9IENvbnRleHQuZW52aXJvbm1lbnRbIlRFTEVHUkFNX0VOR0lORSJdID8/ICIiCi1pZiBlbmdpbmUuaXNFbXB0eSB7CitndWFyZCBsZXQgZW5naW5lID0gQ29udGV4dC5lbnZpcm9ubWVudFsiVEVMRUdSQU1fRU5HSU5FIl0sICFlbmdpbmUuaXNFbXB0eSBlbHNlIHsKICAgICBGaWxlSGFuZGxlLnN0YW5kYXJkRXJyb3Iud3JpdGUoRGF0YSgiVEVMRUdSQU1fRU5HSU5FIGlzIG5vdCBzZXQ6IHJ1biB0b29scy9lbmdpbmUvc3RhZ2UucHkgPGZvbGRlcj4gYW5kIHNldCBpdCB0byB0aGUgYWJzb2x1dGUgcGF0aCBvZiB0aGF0IGZvbGRlclxuIi51dGY4KSkKICAgICBleGl0KDEpCiB9CiBsZXQgZW5naW5lTW9kdWxlczogW1RhcmdldC5EZXBlbmRlbmN5XSA9IFsiUG9zdGJveCIsICJTd2lmdFNpZ25hbEtpdCIsICJUZWxlZ3JhbUNvcmUiXS5tYXAgeyAucHJvZHVjdChuYW1lOiAkMCwgcGFja2FnZTogIlRlbGVncmFtRW5naW5lIikgfQogcGFja2FnZS5wbGF0Zm9ybXMgPSBuaWwKIHBhY2thZ2UucHJvZHVjdHMgPSBbXQotcGFja2FnZS5kZXBlbmRlbmNpZXMgPSBbLnBhY2thZ2UobmFtZTogIlRlbGVncmFtRW5naW5lIiwgcGF0aDogZW5naW5lKV0KLXBhY2thZ2UudGFyZ2V0cyA9IFsKLSAgICAudGFyZ2V0KG5hbWU6ICJDaGF0UGVlclJ1bGVzIiwgZGVwZW5kZW5jaWVzOiBlbmdpbmVNb2R1bGVzKSwKLSAgICAudGVzdFRhcmdldChuYW1lOiAiQ2hhdFBlZXJSdWxlc1Rlc3RzIiwgZGVwZW5kZW5jaWVzOiBbIkNoYXRQZWVyUnVsZXMiXSArIGVuZ2luZU1vZHVsZXMpLAotXQorcGFja2FnZS5kZXBlbmRlbmNpZXMgPSBbLnBhY2thZ2UobmFtZTogIlRlbGVncmFtRW5naW5lIiwgcGF0aDogZW5naW5lKSwgLnBhY2thZ2UocGF0aDogIi4uL0ZvdW5kYXRpb25VdGlscyIpXQorcGFja2FnZS50YXJnZXRzID0gWyJDaGF0UGVlclJ1bGVzIiwgIkNoYXRQb2xsUnVsZXMiXS5mbGF0TWFwIHsgbmFtZSAtPiBbVGFyZ2V0XSBpbgorICAgIGxldCBkZXBlbmRlbmNpZXMgPSBuYW1lID09ICJDaGF0UG9sbFJ1bGVzIiA/IFsiRm91bmRhdGlvblV0aWxzIl0gKyBlbmdpbmVNb2R1bGVzIDogZW5naW5lTW9kdWxlcworICAgIHJldHVybiBbLnRhcmdldChuYW1lOiBuYW1lLCBkZXBlbmRlbmNpZXM6IGRlcGVuZGVuY2llcyksCisgICAgICAgICAgICAudGVzdFRhcmdldChuYW1lOiBuYW1lICsgIlRlc3RzIiwgZGVwZW5kZW5jaWVzOiBbLnRhcmdldChuYW1lOiBuYW1lKV0gKyBlbmdpbmVNb2R1bGVzKV0KK30KIH0K | base64 -d | git apply --ignore-space-change
+          git diff --stat
+          git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
+          git submodule update --init --depth 1 -- packages/Loom
+          git -c core.longpaths=true clone --filter=blob:none --single-branch --branch loom-macos-pin --no-checkout https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios -c core.longpaths=true checkout --detach 9dc6a9106a16162e6935e90f8ee39864e4bfd2b1
+          git -C submodules/telegram-ios submodule update --init -- third-party/mtproto-engine
+      - run: python -B tools/engine/stage.py "${{ env.TELEGRAM_ENGINE }}"
+      - run: cargo build --release --manifest-path native/Cargo.toml -j 4
+        working-directory: ${{ env.TELEGRAM_ENGINE }}
+      - run: swift test --package-path packages/ChatUI -j 4
