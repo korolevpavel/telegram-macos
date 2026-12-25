@@ -1,0 +1,62 @@
+name: Compare all fifteen kinds of history keys
+on:
+  push:
+    branches: [codex/check-shared-history-kind]
+permissions:
+  contents: read
+jobs:
+  sample:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    env:
+      CARGO_BUILD_JOBS: '4'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      TG_ISOLATED_PROFILE: tc-history-kind
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Check public engine sources
+        run: |
+          set -euo pipefail
+          df -h .
+          swift --version
+          echo "TELEGRAM_ENGINE=$RUNNER_TEMP/TelegramEngine" >> "$GITHUB_ENV"
+          for item in packages/Loom; do
+            source=$(git config -f .gitmodules --get submodule."$item".url)
+            git config submodule."$item".url "${source/git@github.com:/https://github.com/}"
+            git submodule update --init --depth 1 -- "$item"
+          done
+          ios=submodules/telegram-ios
+          git clone --single-branch --no-checkout --filter=blob:none --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git "$ios"
+          git -C "$ios" sparse-checkout init --cone
+          git -C "$ios" sparse-checkout set build-system/lean submodules third-party/lean-runtime third-party/mtproto-engine third-party/mozjpeg third-party/opus third-party/rnnoise third-party/td
+          git -C "$ios" checkout --detach d97259c9d03100d284a1a1fe1da3428795872cfc
+          git -C "$ios" rev-parse '52a7bbfe55^'
+          git -C "$ios" submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td
+          git submodule status packages/Loom submodules/telegram-ios
+          df -h .
+      - name: Prepare the portable engine
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers x11-apps x11-xserver-utils x11-xkb-utils xdotool xvfb xauth dbus-x11 libssl-dev libsqlite3-dev libclang-dev libfreetype-dev lld
+          rustup toolchain install 1.100.0 --profile minimal
+          python3 -B tools/engine/stage.py "$TELEGRAM_ENGINE"
+          (cd "$TELEGRAM_ENGINE/native" && cargo +1.100.0 build --release --jobs 4)
+      - name: Compare both revisions of ChatModeTypes
+        run: |
+          set -euo pipefail
+          df -h .
+          files=(packages/ChatModeTypes/Sources/MessageTypes/ChatHistoryEntryId.swift)
+          for version in original shared; do
+            echo "$version"
+            if [[ "$version" = original ]]; then git restore --source HEAD~2 -- "${files[@]}"; else git restore -- "${files[@]}"; fi
+            swift test --package-path packages/ChatModeTypes -j 4 > "$RUNNER_TEMP/$version.log" 2>&1 || { grep -m14 'error:' "$RUNNER_TEMP/$version.log" | cut -c1-300 || true; tail -25 "$RUNNER_TEMP/$version.log" | cut -c1-300; exit 1; }
+            grep -E 'Executed [1-9]|testStableHistoryKindsAndKeys' "$RUNNER_TEMP/$version.log" | tail -20
+            grep -q 'testStableHistoryKindsAndKeys.*passed' "$RUNNER_TEMP/$version.log"
+          done
+          git diff --exit-code -- "${files[@]}"

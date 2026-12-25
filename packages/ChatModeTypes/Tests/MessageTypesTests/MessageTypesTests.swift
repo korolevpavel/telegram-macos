@@ -57,6 +57,25 @@ final class MessageTypesTests: XCTestCase {
         }
     }
 
+    func testStableHistoryKindsAndKeys() {
+        let first = message(-1), sent = message(123)
+        let index = first.index
+        let rows: [ChatHistoryEntryId] = [
+            .message(first), .groupedPhotos(groupInfo: MessageGroupInfo(stableId: 7)), .unread,
+            .date(index), .undefined, .maybeId(7), .commentsHeader, .repliesHeader, .topThreadInset,
+            .empty(index), .mediaId(7, first), .userInfo, .topicSeparator(index), .newThread(index), .bottom
+        ]
+        XCTAssertEqual(rows.map(\.stableIndex), (1...15).map { UInt64($0) << 40 })
+        let keys = Set(rows)
+        XCTAssertEqual(keys.count, 15)
+        XCTAssertTrue(keys.contains(.message(sent)))
+        XCTAssertTrue(keys.contains(.groupedPhotos(groupInfo: MessageGroupInfo(stableId: 7))))
+        XCTAssertTrue(keys.contains(.mediaId(7, sent)))
+        XCTAssertFalse(keys.contains(.mediaId(8, sent)))
+        XCTAssertFalse(keys.contains(.message(message(-1, stableId: 8))))
+        XCTAssertFalse(keys.contains(.date(sent.index)))
+    }
+
     func testARowKeepsItsIdWhenTheMessageIsSent() {
         XCTAssertTrue(Set([message(-1).chatStableId]).contains(message(100).chatStableId))
         XCTAssertNotEqual(message(1).chatStableId, message(1, stableId: 8).chatStableId)
