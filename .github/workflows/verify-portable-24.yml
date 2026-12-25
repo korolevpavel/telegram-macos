@@ -19,12 +19,12 @@ jobs:
         with:
           persist-credentials: false
           repository: korolevpavel/Loom
-          ref: af039762d4249adec548645356e4a84513176c1f
+          ref: b9f6dd2645626be8d2fdc61ca9e5a2496c6b1ffd
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
-          swift-version: swift-6.4.4-release
-          swift-build: 6.4.4-RELEASE
+          swift-version: swift-6.2.3-release
+          swift-build: 6.2.3-RELEASE
       - run: swift --version
       - if: runner.os == 'Linux'
         run: |
@@ -44,7 +44,20 @@ jobs:
           source build-capture.sh
           if [[ "$RUNNER_OS" == Windows ]]; then
             export PATH="$(cygpath -u "$library"):$PATH"
-            swift test -j 3 --filter 'HoldsFirstTests|ScreenCheckTests'
+            swift build --build-tests -j 3
+            products=$(cygpath -u "$(swift build --show-bin-path)")
+            runtime=$(dirname "$(cygpath -u "$(where.exe swiftCore.dll | head -1 | tr -d '\r')")")
+            cp "$runtime"/*.dll "$products/"
+            cp "$(cygpath -u "$library")/loom_gpui.dll" "$products/"
+            for file in vcruntime140.dll vcruntime140_1.dll msvcp140.dll; do
+              cp "$(cygpath -u "$SYSTEMROOT")/System32/$file" "$products/"
+            done
+            "$products/LoomDesktop.exe" Tests/LoomDesktopTests/CheckScreens/flash-fixed.loom --check --find flashes --json good.json
+            status=0
+            "$products/LoomDesktop.exe" Tests/LoomDesktopTests/CheckScreens/flash.loom --check --find flashes --json bad.json || status=$?
+            test "$status" = 1
+            python -c "import json; assert not json.load(open('good.json'))['findings']; assert [(x['line'], x['kind']) for x in json.load(open('bad.json'))['findings']] == [(6,'flashes')]"
+            swift test --skip-build --filter 'HoldsFirstTests|ScreenCheckTests'
           else
             export LD_LIBRARY_PATH="$library:${LD_LIBRARY_PATH:-}"
             xvfb-run -a swift test -j 3 --filter 'HoldsFirstTests|ScreenCheckTests'
