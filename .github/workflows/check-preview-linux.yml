@@ -1,0 +1,50 @@
+name: PreviewSenderUI on Linux
+on:
+  push:
+    branches: [codex/ubuntu-preview-archive]
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      TELEGRAM_ENGINE: /tmp/te
+      CARGO_BUILD_JOBS: 3
+      CARGO_PROFILE_RELEASE_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install audio headers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libasound2-dev
+      - name: Get the pinned Loom and the documented public engine sources
+        shell: bash
+        run: |
+          set -e
+          swift --version
+          rustc --version
+          git -c submodule.packages/Loom.url=https://github.com/TelegramMessenger/Loom.git submodule update --init -- packages/Loom
+          git -c submodule.tools/agent-harness.url=https://github.com/TelegramMessenger/Dictator.git submodule update --init -- tools/agent-harness
+          git clone --filter=blob:none --single-branch --branch loom-macos-pin --no-checkout https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          cd submodules/telegram-ios
+          git sparse-checkout init --cone
+          git sparse-checkout set submodules/SSignalKit submodules/SimBindRules submodules/ManagedFile submodules/Utils submodules/Emoji submodules/MediaPreuploadRegistry submodules/TelegramUI/Components/RichTextEditor submodules/TelegramUI/Components/PeerInfo submodules/MediaPlayer submodules/TelegramCore submodules/PasscodeCore submodules/Postbox submodules/MTProtoRustEngine submodules/WalletContext submodules/sqlcipher submodules/WebProxyTransport submodules/TelegramApi third-party/lean-runtime third-party/mtproto-engine build-system/SwiftTL build-system/lean
+          git checkout --detach d97259c9d03100d284a1a1fe1da3428795872cfc
+          git submodule update --init -- third-party/mtproto-engine
+          git rev-parse HEAD
+          git -C third-party/mtproto-engine rev-parse HEAD
+          cd ../..
+          test -s packages/TelegramMedia/ProfileMusicAnalysis/ProfileMusicAnalysis.swift
+          test -s packages/TelegramMedia/Sources/MediaPlayerAudioFeatureTap.swift
+      - name: Stage TelegramEngine
+        run: python3 -B tools/engine/stage.py "$TELEGRAM_ENGINE"
+      - name: Build native engine
+        run: |
+          cd "$TELEGRAM_ENGINE"
+          cargo build --release --manifest-path native/Cargo.toml
+      - name: Run both test targets on Ubuntu x86-64
+        run: swift test --package-path packages/PreviewSenderUI --scratch-path /tmp/ps -j 4
