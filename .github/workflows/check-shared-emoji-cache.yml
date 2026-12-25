@@ -1,0 +1,51 @@
+name: Compare both emoji caches and chat message tests
+on:
+  push:
+    branches: [codex/check-shared-emoji-cache]
+permissions:
+  contents: read
+jobs:
+  sources:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Compare both cache implementations
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift --version
+          export LOOM_PORTABLE=1
+          git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
+          git submodule update --init --depth 1 -- packages/Loom
+          flags=(--package-path packages/ChatMessageContent -j 4)
+          if [[ "$RUNNER_OS" == Windows ]]; then flags+=(--scratch-path D:/em); fi
+          files=(packages/ChatMessageContent/Sources/EmojiAnimations/DicePayloadCache.swift packages/ChatMessageContent/Sources/EmojiAnimations/IdleItemCache.swift)
+          for version in original shared; do
+            if [[ "$version" == original ]]; then
+              git restore --source HEAD~2 --staged --worktree -- "${files[@]}"
+            else
+              git restore --source HEAD --staged --worktree -- "${files[@]}"
+            fi
+            swift test "${flags[@]}" > "$version.log" 2>&1 || { grep -m8 'error:' "$version.log" || true; tail -18 "$version.log"; exit 1; }
+            grep -E "Test Suite '.*Tests' passed|Executed [1-9]|testExpiredPayloadsGiveTheirBytesBack.*passed" "$version.log"
+            grep -q 'testExpiredPayloadsGiveTheirBytesBack.*passed' "$version.log"
+          done
+          git diff --exit-code HEAD -- "${files[@]}"
