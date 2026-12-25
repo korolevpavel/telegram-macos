@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest]
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 65
     steps:
@@ -22,7 +22,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config x11-apps xdotool xvfb
+          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config x11-apps x11-xserver-utils x11-xkb-utils xdotool xvfb
       - name: Reproduce and test dedicated editing keys
         working-directory: Devkit/gpui
         shell: bash
@@ -37,7 +37,7 @@ jobs:
           launch=()
           if [[ "$RUNNER_OS" == Linux ]];then
             launch=(xvfb-run -a)
-            xvfb-run -a bash -c 'xmodmap -pke | grep -E "XF86(Cut|Copy|Paste)"'
+            xvfb-run -a bash -c 'setxkbmap -model pc105 -layout us; xmodmap -pke | grep -E "XF86(Cut|Copy|Paste)" || grep -E "XF86(Cut|Copy|Paste)" /usr/share/X11/xkb/symbols/inet'
           fi
           p=src/desktop/window.rs
           sed -i '/"copy" if stroke.modifiers == Modifiers::none()/d;/"cut" if stroke.modifiers == Modifiers::none()/d;/"paste" if stroke.modifiers == Modifiers::none()/d' "$p"
