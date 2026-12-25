@@ -34,7 +34,7 @@ jobs:
         env:
           TG_ISOLATED_PROFILE: tc-day-lint
           LOOM_PORTABLE: '1'
-          MSYS2_ARG_CONV_EXCL: /STACK:
+          MSYS2_ARG_CONV_EXCL: '/STACK:'
         run: |
           set -euo pipefail
           swift --version
