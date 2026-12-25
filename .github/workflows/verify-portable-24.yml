@@ -6,63 +6,64 @@ on:
 permissions:
   contents: read
 jobs:
-  cli:
+  inspection:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04]
-        configuration: [debug, release]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 55
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          repository: TelegramMessenger/telegram-macos
-          ref: 6b228227e8e9913041446dd7cfa85c38b98732e0
-      - name: Apply the three commits of PR 3591
-        shell: bash
-        run: |
-          git fetch --no-recurse-submodules --depth 4 https://github.com/korolevpavel/telegram-macos.git 0838dc21bccbae890935980e6055720313251b4e
-          git cherry-pick -n 23dfde365fc9b0e685fb311c753464dfb5c8e017 fc06ebcf3b5176b084da413f8088f21130a6e56d 0838dc21bccbae890935980e6055720313251b4e
-          git diff --cached --stat
+          repository: korolevpavel/Loom
+          ref: b9f6dd2645626be8d2fdc61ca9e5a2496c6b1ffd
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Verify with the upstream portable shader build
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config xvfb
+      - name: Build capture host and exercise both finding types
         shell: bash
-        run: |
-          git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
-          git submodule update --init --depth 1 -- packages/Loom
-          git -C packages/Loom fetch --depth 1 origin af227083dd4b4ab8a9596034f2aafa6087d267ce
-          git -C packages/Loom checkout --detach FETCH_HEAD
-      - name: Exercise screen compilation and skin validation
-        shell: python
+        working-directory: Devkit/desktop
         env:
-          CONFIG: ${{ matrix.configuration }}
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+          CARGO_BUILD_JOBS: '3'
+          LOOM_HOST_AVX2: '0'
+          TG_ISOLATED_PROFILE: kor-flashes
         run: |
-          import json, os, pathlib, subprocess, sys
-          pkg = pathlib.Path('packages/LoomTelegramCLI')
-          build = ['swift', 'build', '--package-path', str(pkg), '-c', os.environ['CONFIG']]
-          if os.environ['CONFIG'] == 'debug':
-              subprocess.run([sys.executable, '-B', 'tools/test-linux-packages', 'LoomTelegramCLI'], check=True)
-              platform = 'windows' if sys.platform == 'win32' else 'linux'
-              build += ['--scratch-path', '.build/' + platform + '-packages/LoomTelegramCLI']
-          else:
-              subprocess.run(build + ['-j', '4'], check=True)
-          folder = subprocess.check_output(build + ['--show-bin-path'], text=True).strip()
-          tool = pathlib.Path(folder) / ('loomc-telegram.exe' if sys.platform == 'win32' else 'loomc-telegram')
-          result = subprocess.check_output([tool, 'contracts', '.'])
-          records = json.loads(result)
-          print('Screen contracts', len(records), flush=True)
-          assert isinstance(records, dict) and len(records) == 597 and not any(i.startswith("wallet.") for i in records)
-          report = subprocess.check_output([tool, 'skin-report', 'skins/tdesktop'])
-          print('Skin report bytes', len(report), flush=True)
-          assert report.strip()
-          subprocess.run([tool, 'skin-check', 'skins/tdesktop', '--build', '283875'], check=True)
-          assert subprocess.check_output([tool, 'skin-contracts', '--markdown']).strip()
-          subprocess.run(['git', 'diff', '--exit-code', '--', str(pkg)], check=True)
+          sed -e '/^cd /d' -e '/^swift build /,$d' package.sh > build-capture.sh
+          source build-capture.sh
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export PATH="$(cygpath -u "$library"):$PATH"
+            swift build --build-tests -j 3 >build.log 2>&1 || { tail -40 build.log; grep -i "error:" build.log | tail -15; exit 1; }
+            products=$(cygpath -u "$(swift build --show-bin-path)")
+            runtime=$(dirname "$(cygpath -u "$(where.exe swiftCore.dll | head -1 | tr -d '\r')")")
+            cp "$runtime"/*.dll "$products/"
+            cp "$(cygpath -u "$library")/loom_gpui.dll" "$products/"
+            for file in vcruntime140.dll vcruntime140_1.dll msvcp140.dll; do
+              cp "$(cygpath -u "$SYSTEMROOT")/System32/$file" "$products/"
+            done
+            echo "$runtime" "$products"
+            ls -lh "$products/"*.{dll,exe}
+            where.exe swiftCore.dll
+            export PATH="$products:$runtime:$PATH"
+            set -x
+            "$products/LoomDesktop.exe" Tests/LoomDesktopTests/CheckScreens/flash-fixed.loom --check --find flashes --json good.json
+            status=0
+            "$products/LoomDesktop.exe" Tests/LoomDesktopTests/CheckScreens/flash.loom --check --find flashes --json bad.json || status=$?
+            test "$status" = 1
+            python -c "import json; assert not json.load(open('good.json'))['findings']; assert [(x['line'], x['kind']) for x in json.load(open('bad.json'))['findings']] == [(6,'flashes')]"
+            swift test --skip-build --filter 'HoldsFirstTests|ScreenCheckTests'
+          else
+            export LD_LIBRARY_PATH="$library:${LD_LIBRARY_PATH:-}"
+            xvfb-run -a swift test -j 3 --filter 'HoldsFirstTests|ScreenCheckTests'
+          fi
