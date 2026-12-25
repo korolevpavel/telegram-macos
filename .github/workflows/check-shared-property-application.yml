@@ -1,0 +1,50 @@
+name: Verify shared props handling
+on:
+  push:
+    branches: [codex/check-shared-property-application]
+permissions:
+  contents: read
+jobs:
+  watch:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          repository: korolevpavel/Loom
+          ref: 0a1e646974e4f2dba07d0855c517df4f080eeb91
+          fetch-depth: 2
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Compare property application and invalidation
+        shell: bash
+        env:
+          TG_ISOLATED_PROFILE: tc-day-props
+          LOOM_PORTABLE: '1'
+          MSYS2_ARG_CONV_EXCL: '/STACK:'
+        run: |
+          set -euo pipefail
+          swift --version
+          flags=(--build-system native -j 4)
+          if [[ "$RUNNER_OS" == Windows ]]; then flags+=(--scratch-path D:/props -Xlinker /STACK:8388608); fi
+          files=(Sources/LoomCore/Runtime.swift)
+          for version in separate shared; do
+            if [[ "$version" = separate ]]; then git restore --source HEAD^ -- "${files[@]}"; else git restore -- "${files[@]}"; fi
+            swift test "${flags[@]}" --filter 'GeometryTargetsTests|GeometryPublishingTests|PropertyOrderTests|PointerCensusRuntimeTests|ValueChangeTests|LayoutSessionTests|InheritedFontLayoutTests|FieldDependencyTests|OpacityFollowTests|SliderControlTests|SliderLayoutTests|AnchorTransformTests|Transform3DValueTests|PropertyExpressionReuseTests|StaticStyleTests|StyleAndSpansCOWTests|LazyRowRecycleTests|PagerLayoutTests|PagerTravelTests|ChartRangeSelectionTests|ListOpsCoreTests|ListOpAccumulationTests' > "$version.log" 2>&1 || { grep -m8 'error:' "$version.log" || true; tail -24 "$version.log"; exit 1; }
+            grep -E 'Executed [1-9]|testBoundFieldUpdatesMatchMountWithoutRegisteringGeometryTwice.*passed' "$version.log" | tail -26
+            grep -q 'testBoundFieldUpdatesMatchMountWithoutRegisteringGeometryTwice.*passed' "$version.log"
+          done
+          git diff --exit-code -- "${files[@]}"
