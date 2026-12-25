@@ -1,0 +1,29 @@
+name: Check Linux file preview replacement
+on:
+  push:
+    branches: [codex/check-missing-preview]
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Reproduce a missing replacement on the old service
+        run: |
+          swift --version
+          file=packages/PlatformServices/Sources/PlatformLinux/LinuxFilePreviews.swift
+          git restore --source HEAD~2 -- "$file"
+          if swift test --package-path packages/PlatformServices -j 4 --filter testMissingReplacementDismissesTheOldWindowBeforeAnotherFileOpens > before.log 2>&1; then exit 1; fi
+          grep -F 'testMissingReplacementDismissesTheOldWindowBeforeAnotherFileOpens' before.log || { tail -22 before.log; exit 1; }
+          grep -E 'Executed 1 tests?, with 3 failures' before.log
+          git restore -- "$file"
+      - name: Check previews and workspace
+        run: swift test --package-path packages/PlatformServices -j 4 --filter 'FilePreviewsTests|PortalWorkspaceTests'
+      - name: Run Linux service tests
+        run: swift test --package-path packages/PlatformServices -j 4 --skip-build --filter PlatformLinuxTests
