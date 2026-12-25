@@ -1,0 +1,53 @@
+name: Check previews and idle with the shared workspace and proxy
+on:
+  push:
+    branches: [codex/check-desktop-workspace-preview]
+permissions:
+  contents: read
+jobs:
+  sources:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Check two changes separately and all three together
+        shell: bash
+        env:
+          TG_ISOLATED_PROFILE: tc-services1800
+        run: |
+          set -euo pipefail
+          swift --version
+          flags=(--package-path packages/PlatformServices -j 4)
+          if [[ "$RUNNER_OS" == Windows ]]; then flags+=(--scratch-path D:/t); fi
+          git fetch --depth=2 --no-tags https://github.com/korolevpavel/telegram-macos.git 82a6dc5b47eaab44d7ea246ac8ef65ce3c940b9c d0f3ca7a78f269c138490c0a88e7907d1755cea9 c444f98ae22b89d77815439b34c4f604666be309
+          for patch in preview idle combined; do
+            git restore --source HEAD --staged --worktree -- packages/PlatformServices
+            case "$patch" in
+              preview) git cherry-pick -n 82a6dc5b4; tests='FilePreviewsTests|PortalWorkspaceTests'; check=testClosingTheHiddenWindowDoesNotEndTheNextPreview;;
+              idle) git cherry-pick -n d0f3ca7a7; tests='IdleTimeTests|DesktopInputTests|WindowsInputTests|LinuxInputTests'; check=testIdleTimeKeepsGrowingPastOneWrap;;
+              combined) git cherry-pick -n 82a6dc5b4 d0f3ca7a7 c444f98ae; tests='FilePreviewsTests|IdleTimeTests|DesktopWorkspaceTests|WindowsWorkspaceTests|SystemProxyFollowerTests'; check=testOnlyTheShellDropsTheTrailingSeparatorBeyondADriveRoot;;
+            esac
+            git diff --stat HEAD -- packages/PlatformServices
+            swift test "${flags[@]}" --filter "$tests" > "$patch.log" 2>&1 || { grep -m8 'error:' "$patch.log" || true; tail -18 "$patch.log"; exit 1; }
+            grep -E "Test Suite 'Selected tests' passed|Executed [1-9]|$check.*passed" "$patch.log"
+            grep -q "$check.*passed" "$patch.log"
+          done
+          git restore --source HEAD --staged --worktree -- packages/PlatformServices
+          git diff --exit-code HEAD -- packages/PlatformServices
