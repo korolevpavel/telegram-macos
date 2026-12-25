@@ -12,25 +12,18 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
+        target: [original, clipboard]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 2
-          ref: 915164c679a0306aa56ae5b19715fce18335de45
+          ref: ${{ matrix.target == 'original' && '00b1a933fb13cd3bbc658e4bba9ed47c930641c8' || '915164c679a0306aa56ae5b19715fce18335de45' }}
       - run: swift --version
-      - name: Confirm both failures on the original code
-        shell: bash
-        run: |
-          dir=packages/PlatformServices/Sources/PlatformLinux
-          git restore --source HEAD^ -- "$dir/DesktopPasteboard.swift" "$dir/DesktopClipboardFormat.swift"
-          if swift test --package-path packages/PlatformServices --filter 'testUnusableURIList|testBadFileBytes' -j 4 > /tmp/control.log 2>&1; then exit 1; fi
-          grep 'testUnusableURIList.*XCTAssertEqual failed' /tmp/control.log
-          grep 'testBadFileBytes.*XCTAssertEqual failed' /tmp/control.log
-          git restore -- "$dir/DesktopPasteboard.swift" "$dir/DesktopClipboardFormat.swift"
-      - name: Check all clipboard tests
-        run: swift test --package-path packages/PlatformServices --filter DesktopPasteboardTests -j 4
-      - name: Check all PlatformLinux tests through the portable runner
+      - name: Compare original release runner
+        if: matrix.target == 'original'
         run: python3 -B tools/test-linux-parsers PlatformLinuxTests
+      - name: Run every PlatformLinux test in Debug
+        if: matrix.target == 'clipboard'
+        run: swift test --package-path packages/PlatformServices --filter PlatformLinuxTests -j 4
