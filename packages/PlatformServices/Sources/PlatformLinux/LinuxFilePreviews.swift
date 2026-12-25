@@ -34,18 +34,15 @@ public final class LinuxFilePreviews: PlatformFilePreviews {
     }
 
     public func hide() {
-        deliver {
-            guard self.shown != nil else { return }
-            if self.bus.hidePreview() { self.isVisible = false }
-            self.finish()
-        }
+        deliver { self.finish(hideWindow: true) }
     }
 
     private func open(_ preview: PlatformFilePreview) {
-        finish()
         guard let path = PortalWorkspace.localPath(preview.file, allowDirectory: false), let uri = LinuxFileThumbnails.uri(forPath: path) else {
+            finish(hideWindow: true)
             return preview.closed()
         }
+        finish()
         lastID += 1
         let id = lastID
         shown = (id, preview)
@@ -66,9 +63,10 @@ public final class LinuxFilePreviews: PlatformFilePreviews {
         if self.isVisible, !isVisible { finish() }
     }
 
-    private func finish() {
-        let preview = shown?.preview
+    private func finish(hideWindow: Bool = false) {
+        guard let preview = shown?.preview else { return }
         shown = nil
-        preview?.closed()
+        if hideWindow, bus.hidePreview() { isVisible = false }
+        preview.closed()
     }
 }
