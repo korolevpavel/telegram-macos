@@ -6,39 +6,39 @@ on:
 permissions:
   contents: read
 jobs:
-  inspection:
+  tests:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          repository: korolevpavel/Loom
-          ref: 79f7d681baeddfd99ca18a41c3efc1124ff6ffc8
+          repository: TelegramMessenger/telegram-macos
+          ref: 3483ffe56de3bd9ddc02d43e38633ab5e1e8e162
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Run snapshot anchors and text visibility tests
-        shell: bash
+      - run: git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
+      - run: git submodule update --init --depth 1 -- packages/Loom
+      - name: Run existing portable suites at the upstream revision
+        shell: python
         run: |
-          flags=()
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            export MSYS2_ARG_CONV_EXCL=/STACK:
-            flags=(-Xlinker /STACK:8388608)
-          fi
-          swift test -j 4 "${flags[@]}" --filter 'PortableLoomViewTests|InteractionHostTests|InteractionRulesTests|PortableTextFindTests|PortableRowMembersTests'
-      - name: Run portable UI tests
-        if: runner.os == 'Linux'
-        run: |
-          swift test --skip-build --filter 'LoomUIPortableTests\.[A-F]'
-          swift test --skip-build --filter 'LoomUIPortableTests\.[G-M]'
-          swift test --skip-build --filter 'LoomUIPortableTests\.[N-S]'
-          swift test --skip-build --filter 'LoomUIPortableTests\.[T-Z]'
+          import subprocess, pathlib, tempfile
+          failed = []
+          for name in ['LoomAppKit', 'ChatUI', 'AIAssistantUI']:
+              print("::group::" + name, flush=True)
+              scratch = pathlib.Path(tempfile.gettempdir()) / ("s" + name[:3])
+              result = subprocess.run(["swift", "test", "--package-path", "packages/" + name, "--scratch-path", str(scratch), "-j", "4"])
+              print("::endgroup::", flush=True)
+              if result.returncode:
+                  failed.append(name)
+          print("Failed suites:", failed)
+          assert not failed
