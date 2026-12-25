@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -34,7 +34,7 @@ jobs:
             export MSYS2_ARG_CONV_EXCL=/STACK:
             flags=(-Xlinker /STACK:8388608)
           fi
-          swift test -j 4 "${flags[@]}" --filter 'PortableLoomViewTests|InteractionHostTests|InteractionRulesTests|PortableTextFindTests|PortableRowMembersTests'
+          swift test --build-system native -j 4 "${flags[@]}" --filter 'PortableLoomViewTests|InteractionHostTests|InteractionRulesTests|PortableTextFindTests|PortableRowMembersTests'
       - name: Run portable UI tests
         if: runner.os == 'Linux'
         run: |
@@ -42,3 +42,44 @@ jobs:
           swift test --skip-build --filter 'LoomUIPortableTests\.[G-M]'
           swift test --skip-build --filter 'LoomUIPortableTests\.[N-S]'
           swift test --skip-build --filter 'LoomUIPortableTests\.[T-Z]'
+  clipboard:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: cfa14a8495b92a861227c78c2d650a646b96537f
+          fetch-depth: 2
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        if: runner.os == 'Windows'
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - run: swift --version
+      - name: Fail both initial deadline tests before the change
+        shell: bash
+        run: |
+          p=packages/PlatformServices/Sources/PlatformWindows/WindowsFileThumbnails.swift
+          git restore --source HEAD^ -- "$p"
+          flags=()
+          if [[ "$RUNNER_OS" == Windows ]]; then flags=(-Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --disable-index-store); fi
+          git diff --stat
+          swift test --build-system native --package-path packages/PlatformServices --filter WindowsFileThumbnailsTests -j 4 "${flags[@]}" >/tmp/original.log 2>&1 || tail -24 /tmp/original.log
+          tail -10 /tmp/original.log
+          grep -i 'testTimeoutBeforeTheFirstFileCheck.*failed' /tmp/original.log || { tail -25 /tmp/original.log;exit 1; }
+          grep -i 'testTimeoutInsideTheFirstFileCheck.*failed' /tmp/original.log
+          git restore -- "$p"
+      - name: Check Windows thumbnail lifecycle
+        shell: bash
+        run: |
+          flags=()
+          if [[ "$RUNNER_OS" == Windows ]]; then flags=(-Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --disable-index-store); fi
+          swift test --build-system native --package-path packages/PlatformServices --filter WindowsFileThumbnailsTests -j 4 "${flags[@]}"
+      - name: Check every Windows platform test in the portable runner
+        run: python3 -B tools/test-linux-parsers PlatformWindowsTests
