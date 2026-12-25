@@ -1,0 +1,63 @@
+name: Deliver a modified key once in LoomDesktop
+on:
+  push:
+    branches: [codex/check-one-key-dispatch]
+permissions:
+  contents: read
+jobs:
+  watch:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          repository: korolevpavel/Loom
+          ref: 9c12a6ace0a6aa7762f538160f5ac767b55f6402
+          fetch-depth: 2
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config x11-apps x11-xserver-utils x11-xkb-utils xdotool xvfb
+      - name: Build the portable host and run window input tests
+        shell: bash
+        env:
+          TG_ISOLATED_PROFILE: tc-day-keydemo
+          LOOM_HOST_EFFECTS: '0'
+          CARGO_PROFILE_RELEASE_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+          CARGO_BUILD_JOBS: '4'
+        run: |
+          set -euo pipefail
+          swift --version
+          rustup toolchain install 1.100.0 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.100.0
+          cd Devkit/gpui
+          cargo rustc --release --locked --lib --crate-type cdylib --features capture
+          export PATH="$PWD/target/release:$PATH"
+          cd ../desktop
+          launch=()
+          if [[ "$RUNNER_OS" == Linux ]];then launch=(xvfb-run -a); fi
+          p=Sources/LoomDesktop/Window.swift
+          git restore --source HEAD^ -- "$p"
+          f=testAPassedKeyReachesTheWindowOnlyOnce
+          if "${launch[@]}" swift test -j 4 --filter "$f" > before.log 2>&1; then tail -20 before.log; exit 1; fi
+          grep -F '123 true false' before.log || { tail -60 before.log; exit 1; }
+          git restore -- "$p"
+          "${launch[@]}" swift test -j 4 --filter 'DesktopStageTests.testAPassedKey|DesktopStageTests.testEveryKey|DesktopStageTests.testAKeyIts|DesktopStageTests.testALetterTyped|GameInputStageTests|KeyTests' > after.log 2>&1 || { tail -60 after.log; exit 1; }
+          grep -E 'Test Case|Executed [1-9]' after.log | tail -65
+          grep -iE "$f.*passed" after.log
