@@ -1,0 +1,61 @@
+name: Test developer manifest preparation without a Mac window
+on:
+  push:
+    branches: [codex/verify-studio-baseline]
+permissions:
+  contents: read
+jobs:
+  studio:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Prepare the package and verify the previously excluded tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift --version
+          for pair in packages/Loom:Loom tools/agent-harness:Dictator third-party/twidget:twidget third-party/widget-sandbox:widget-sandbox; do
+            path=${pair%:*}
+            git -c "submodule.$path.url=https://github.com/TelegramMessenger/${pair#*:}.git" submodule update --init --depth 1 -- "$path"
+          done
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libasound2-dev zlib1g-dev
+          fi
+          flags=(--package-path packages/AssistantStudio -j 4)
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            flags+=(--scratch-path D:/at -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH)
+          fi
+          file=packages/AssistantStudio/Tests/AssistantStudioTests/DeveloperManifestPreparationTests.swift
+          git restore --source HEAD~2 -- "$file" packages/AssistantStudio/Package.swift
+          for variant in base changed; do
+            if [[ "$variant" == changed ]]; then git restore -- "$file" packages/AssistantStudio/Package.swift; fi
+            if swift test "${flags[@]}" > "$variant.log" 2>&1; then exit 1; fi
+            grep -E '^Test Case .* failed ' "$variant.log" | cut -d"'" -f2 | sort > "$variant.failed"
+            cat "$variant.failed"
+            grep -E 'Executed [1-9]' "$variant.log" | tail -2
+            grep -F 'testRankingAndSourceCoverage' "$variant.failed"
+            grep -F 'testHarnessGuideIsGeneratedFromTheCurrentCode' "$variant.failed"
+            test "$(wc -l < "$variant.failed")" -eq 2
+          done
+          diff -u base.failed changed.failed
+          swift test "${flags[@]}" --skip-build --filter DeveloperManifestPreparationTests | tee focused.log
+          grep -F 'Executed 2 tests, with 0 failures' focused.log
