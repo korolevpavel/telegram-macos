@@ -1,0 +1,28 @@
+name: Keep the newest Linux time zone wait
+on:
+  push:
+    branches: [codex/check-zone-restart]
+permissions:
+  contents: read
+jobs:
+  time-zone:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Reproduce overlapping system zone changes
+        run: |
+          swift --version
+          file=packages/PlatformServices/Sources/PlatformLinux/LinuxTimeZone.swift
+          git restore --source HEAD~2 -- "$file"
+          if swift test --package-path packages/PlatformServices --filter 'testTheFolderChangeKeepsItsWaitWhenTheBusFinishesSchedulingLast|testAFlurryOfSignalsIsOneRefreshAfterTheSettleTime' -j 4 > before.log 2>&1; then exit 1; fi
+          grep -iE 'testTheFolderChangeKeepsItsWaitWhenTheBusFinishesSchedulingLast.*failed' before.log || { tail -45 before.log; exit 1; }
+          grep -iE 'testAFlurryOfSignalsIsOneRefreshAfterTheSettleTime.*failed' before.log
+          grep -E 'Executed 2 tests.*4 failures' before.log
+          git restore -- "$file"
+      - name: Run Linux time zone tests
+        run: swift test --package-path packages/PlatformServices -j 4 --filter 'LinuxTimeZoneTests'
