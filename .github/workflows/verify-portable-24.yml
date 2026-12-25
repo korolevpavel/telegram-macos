@@ -12,18 +12,16 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        target: [original, clipboard]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: ${{ matrix.target == 'original' && '00b1a933fb13cd3bbc658e4bba9ed47c930641c8' || '915164c679a0306aa56ae5b19715fce18335de45' }}
+          fetch-depth: 2
+          ref: e96a5884ffdd88b54f5494c58f3aeab5082d6f78
       - run: swift --version
-      - name: Compare original release runner
-        if: matrix.target == 'original'
+      - name: Run all optimized Linux tests with shared fixtures
         run: python3 -B tools/test-linux-parsers PlatformLinuxTests
-      - name: Run every PlatformLinux test in Debug
-        if: matrix.target == 'clipboard'
-        run: swift test --package-path packages/PlatformServices --filter PlatformLinuxTests -j 4
+      - name: Ordinary Release builds still build without test access
+        run: swift build --package-path packages/PlatformServices -c release --target SecurityKeyFixtures -j 4
