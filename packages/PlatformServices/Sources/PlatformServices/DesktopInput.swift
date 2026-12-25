@@ -241,3 +241,25 @@ public final class DesktopInput: PlatformInput {
         return localMonitors.count
     }
 }
+
+public final class DesktopIdleTime {
+    private let milliseconds: () -> UInt64?
+    private let clock: () -> TimeInterval
+    private let lock = NSLock()
+    private var ownInput: TimeInterval
+
+    package init(clock: @escaping () -> TimeInterval, milliseconds: @escaping () -> UInt64?) {
+        self.milliseconds = milliseconds
+        self.clock = clock
+        ownInput = clock()
+    }
+
+    public var current: TimeInterval {
+        if let value = milliseconds() { return TimeInterval(value) / 1000 }
+        return lock.withLock { max(0, clock() - ownInput) }
+    }
+
+    public func inputReceived() {
+        lock.withLock { ownInput = clock() }
+    }
+}

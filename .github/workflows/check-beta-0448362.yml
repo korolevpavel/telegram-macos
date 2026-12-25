@@ -1,0 +1,53 @@
+name: Verify three desktop changes separately on beta 0448362b98
+on:
+  push:
+    branches: [codex/check-beta-desktop-0448362]
+permissions:
+  contents: read
+jobs:
+  sources:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Test each patch by itself
+        shell: bash
+        env:
+          TG_ISOLATED_PROFILE: tc-0448362
+        run: |
+          set -euo pipefail
+          swift --version
+          flags=(--package-path packages/PlatformServices -j 4)
+          if [[ "$RUNNER_OS" == Windows ]]; then flags+=(--scratch-path D:/t); fi
+          for patch in preview idle path; do
+            git restore --source HEAD^ -- packages/PlatformServices
+            case "$patch" in
+              preview) files=(packages/PlatformServices/Sources/PlatformServices/PlatformFilePreviews.swift packages/PlatformServices/Sources/PlatformLinux/LinuxFilePreviews.swift packages/PlatformServices/Sources/PlatformWindows/WindowsFilePreviews.swift packages/PlatformServices/Tests/PlatformLinuxTests/LinuxFilePreviewsTests.swift packages/PlatformServices/Tests/PlatformWindowsTests/WindowsFilePreviewsTests.swift); tests='FilePreviewsTests|PortalWorkspaceTests'; check=testClosingTheHiddenWindowDoesNotEndTheNextPreview;;
+              idle) files=(packages/PlatformServices/Sources/PlatformLinux/LinuxIdleTime.swift packages/PlatformServices/Sources/PlatformWindows/WindowsIdleTime.swift packages/PlatformServices/Sources/PlatformServices/DesktopInput.swift); tests='IdleTimeTests|DesktopInputTests|WindowsInputTests|LinuxInputTests'; check=testIdleTimeKeepsGrowingPastOneWrap;;
+              path) files=(packages/PlatformServices/Sources/PlatformWindows/WindowsWorkspace.swift packages/PlatformServices/Sources/PlatformWindows/WindowsFileDialogRequest.swift packages/PlatformServices/Tests/PlatformWindowsTests/WindowsWorkspaceTests.swift); tests='WindowsWorkspaceTests|WindowsFileDialogTests|WindowsFileIconsTests|WindowsClipboardTests|WindowsLinkHandlerTests|WindowsSingleCopyTests|WindowsFileThumbnailsTests'; check=testOnlyTheShellDropsTheTrailingSeparatorBeyondADriveRoot;;
+            esac
+            git restore -- "${files[@]}"
+            git diff --stat HEAD^ -- packages/PlatformServices
+            swift test "${flags[@]}" --filter "$tests" > "$patch.log" 2>&1 || { grep -m8 'error:' "$patch.log" || true; tail -18 "$patch.log"; exit 1; }
+            grep -E "Test Suite 'Selected tests' passed|Executed [1-9]|$check.*passed" "$patch.log"
+            grep -q "$check.*passed" "$patch.log"
+          done
+          git restore -- packages/PlatformServices
+          git diff --exit-code -- packages/PlatformServices
