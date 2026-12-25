@@ -1,0 +1,28 @@
+name: Linux thumbnail registration
+on:
+  push:
+    branches: [codex/check-linux-registration]
+permissions:
+  contents: read
+jobs:
+  thumbnails:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - run: swift --version
+      - name: Reproduce on the original implementation
+        run: |
+          p=packages/PlatformServices/Sources/PlatformLinux/LinuxFileThumbnails.swift
+          git restore --source HEAD~2 -- "$p"
+          if swift test --package-path packages/PlatformServices --filter testTimeoutWhileRegisteringSharedRequest -j 4 >/tmp/before.log 2>&1; then exit 1; fi
+          grep -i 'testTimeoutWhileRegisteringSharedRequest.*failed' /tmp/before.log || { tail -30 /tmp/before.log; exit 1; }
+          git restore -- "$p"
+      - name: Check Linux thumbnail tests
+        run: swift test --package-path packages/PlatformServices --filter LinuxFileThumbnailsTests -j 4
+      - name: Check Linux platform tests
+        run: python3 -B tools/test-linux-parsers PlatformLinuxTests
