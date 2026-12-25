@@ -1,0 +1,64 @@
+name: Check the Linux sample client on public sources
+on:
+  push:
+    branches: [codex/check-linux-sample-client]
+permissions:
+  contents: read
+jobs:
+  sample:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 195
+    env:
+      CARGO_BUILD_JOBS: '4'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      TG_ISOLATED_PROFILE: tc-linux-sample
+      TELEGRAM_ENGINE: ${{ runner.temp }}/TelegramEngine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check public host sources
+        run: |
+          set -euo pipefail
+          df -h .
+          swift --version
+          for item in packages/Loom tools/agent-harness submodules/tlottie submodules/tg_owt submodules/tgcalls; do
+            source=$(git config -f .gitmodules --get submodule."$item".url)
+            git config submodule."$item".url "${source/git@github.com:/https://github.com/}"
+            git submodule update --init --depth 1 -- "$item"
+          done
+          ios=submodules/telegram-ios
+          git clone --single-branch --no-checkout --filter=blob:none --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git "$ios"
+          git -C "$ios" sparse-checkout init --cone
+          git -C "$ios" sparse-checkout set build-system/lean submodules third-party/lean-runtime third-party/mtproto-engine third-party/mozjpeg third-party/opus third-party/rnnoise third-party/td
+          git -C "$ios" checkout --detach d97259c9d03100d284a1a1fe1da3428795872cfc
+          git -C "$ios" rev-parse '52a7bbfe55^'
+          git -C "$ios" submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td
+          git submodule status packages/Loom submodules/telegram-ios submodules/tgcalls submodules/tg_owt
+          df -h .
+      - name: Prepare the portable engine
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers x11-apps x11-xserver-utils x11-xkb-utils xdotool xvfb xauth dbus-x11 libssl-dev libsqlite3-dev libclang-dev libfreetype-dev lld
+          rustup toolchain install 1.100.0 --profile minimal
+          python3 -B tools/engine/stage.py "$TELEGRAM_ENGINE"
+          swift package --package-path packages/TelegramHost describe > "$RUNNER_TEMP/host.txt"
+          head -10 "$RUNNER_TEMP/host.txt"
+          df -h .
+      - name: Build Telegram and run offline with a sample account
+        env:
+          RUSTUP_TOOLCHAIN: '1.100.0'
+        run: |
+          set -euo pipefail
+          python3 -B packages/TelegramHost/build.py --engine "$TELEGRAM_ENGINE" --jobs 4 > "$RUNNER_TEMP/build.log" 2>&1 || { grep -m18 -i 'error:' "$RUNNER_TEMP/build.log" | cut -c1-300 || true; tail -35 "$RUNNER_TEMP/build.log" | cut -c1-300; exit 1; }
+          df -h .
+          mkdir -m700 "$RUNNER_TEMP/profile" "$RUNNER_TEMP/sample"
+          timeout 90 xvfb-run -a dbus-run-session -- packages/TelegramHost/.build/debug/Telegram --root "$RUNNER_TEMP/profile" --sample "$RUNNER_TEMP/sample" --day --shot "$RUNNER_TEMP/sample.png"
+          file "$RUNNER_TEMP/sample.png"
+          test -s "$RUNNER_TEMP/sample.png"
+      - name: Record disk usage
+        if: always()
+        run: df -h .
