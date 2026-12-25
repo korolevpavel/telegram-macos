@@ -84,7 +84,7 @@ public final class WindowsWorkspace: PlatformWorkspace {
 
     @discardableResult
     public func openFile(_ path: String) -> Bool {
-        guard let normalized = Self.normalizeWindowsPath(path) else { return false }
+        guard let normalized = WindowsFilePath.normalizeReturnedPath(path, trimmingTrailingSeparator: true) else { return false }
         return shell.openFile(normalized)
     }
 
@@ -198,7 +198,7 @@ public final class WindowsWorkspace: PlatformWorkspace {
     public func iconImage(forFile path: String, pixelSize: CGSize) -> PlatformImage? {
         guard let icons else { return base.iconImage(forFile: path, pixelSize: pixelSize) }
         let nativePath = path.replacingOccurrences(of: "/", with: "\\")
-        guard let path = Self.normalizeWindowsPath(nativePath), WindowsFilePath.isLocalItem(path) else { return nil }
+        guard let path = WindowsFilePath.normalizeReturnedPath(nativePath, trimmingTrailingSeparator: true), WindowsFilePath.isLocalItem(path) else { return nil }
         return icons.image(path: path, size: pixelSize)
     }
 
@@ -239,24 +239,6 @@ public final class WindowsWorkspace: PlatformWorkspace {
         }
     }
 
-    private static func normalizeWindowsPath(_ raw: String) -> String? {
-        guard !raw.isEmpty, raw.utf16.count < 32_768,
-              !raw.utf8.contains(where: { $0 < 32 }) else { return nil }
-        var path = raw
-        if path.hasPrefix("\\\\?\\") {
-            let remainder = String(path.dropFirst(4))
-            if remainder.count > 4, remainder.prefix(4).lowercased() == "unc\\" {
-                path = "\\\\" + remainder.dropFirst(4)
-            } else {
-                path = remainder
-            }
-        }
-        if path.count > 3, path.hasSuffix("\\") {
-            path.removeLast()
-        }
-        return WindowsFilePath.validWindowsPath(path) ? path : nil
-    }
-
     private static func isRecyclable(_ path: String) -> Bool {
         if path.hasPrefix("\\\\") {
             let parts = path.unicodeScalars.dropFirst(2).split(separator: "\\", maxSplits: 2, omittingEmptySubsequences: false)
@@ -278,7 +260,7 @@ public final class WindowsWorkspace: PlatformWorkspace {
     }
 
     private static func fileURL(from rawPath: String) -> URL? {
-        guard let path = normalizeWindowsPath(rawPath) else { return nil }
+        guard let path = WindowsFilePath.normalizeReturnedPath(rawPath, trimmingTrailingSeparator: true) else { return nil }
         return WindowsFilePath.fileURL(from: path, isDirectory: false)
     }
 }
