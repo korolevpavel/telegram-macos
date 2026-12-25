@@ -24,7 +24,7 @@ jobs:
           df -h .
           swift --version
           echo "TELEGRAM_ENGINE=$RUNNER_TEMP/TelegramEngine" >> "$GITHUB_ENV"
-          for item in packages/Loom tools/agent-harness submodules/tlottie submodules/tg_owt submodules/tgcalls; do
+          for item in packages/Loom tools/agent-harness submodules/tlottie submodules/tg_owt submodules/tgcalls third-party/widget-sandbox third-party/twidget; do
             source=$(git config -f .gitmodules --get submodule."$item".url)
             git config submodule."$item".url "${source/git@github.com:/https://github.com/}"
             git submodule update --init --depth 1 -- "$item"
@@ -47,13 +47,15 @@ jobs:
           python3 -B tools/engine/stage.py "$TELEGRAM_ENGINE"
           swift package --package-path packages/TelegramHost describe > "$RUNNER_TEMP/host.txt"
           head -10 "$RUNNER_TEMP/host.txt"
+          swift package --package-path packages/TelegramHost show-dependencies --format flatlist > "$RUNNER_TEMP/packages.txt"
+          wc -l "$RUNNER_TEMP/packages.txt"
           df -h .
       - name: Build Telegram and run offline with a sample account
         env:
           RUSTUP_TOOLCHAIN: '1.100.0'
         run: |
           set -euo pipefail
-          python3 -B packages/TelegramHost/build.py --engine "$TELEGRAM_ENGINE" --jobs 4 > "$RUNNER_TEMP/build.log" 2>&1 || { grep -m18 -i 'error:' "$RUNNER_TEMP/build.log" | cut -c1-300 || true; tail -35 "$RUNNER_TEMP/build.log" | cut -c1-300; exit 1; }
+          python3 -B packages/TelegramHost/build.py --engine "$TELEGRAM_ENGINE" --jobs 4 > "$RUNNER_TEMP/build.log" 2>&1 || { grep -m18 -E 'error: |fatal error|No space left|Killed' "$RUNNER_TEMP/build.log" | cut -c1-300 || true; tail -35 "$RUNNER_TEMP/build.log" | cut -c1-300; exit 1; }
           df -h .
           mkdir -m700 "$RUNNER_TEMP/profile" "$RUNNER_TEMP/sample"
           timeout 90 xvfb-run -a dbus-run-session -- packages/TelegramHost/.build/debug/Telegram --root "$RUNNER_TEMP/profile" --sample "$RUNNER_TEMP/sample" --day --shot "$RUNNER_TEMP/sample.png"
