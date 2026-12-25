@@ -106,6 +106,15 @@ final class WindowsWorkspaceTests: XCTestCase {
         }
     }
 
+    func testOnlyTheShellDropsTheTrailingSeparatorBeyondADriveRoot() {
+        let share = #"\\?\uNc\server\share\"#
+        XCTAssertTrue(workspace.openFile(#"\\?\C:\"#))
+        XCTAssertTrue(workspace.openFile(share))
+        XCTAssertEqual(shell.files, [#"C:\"#, #"\\server\share"#])
+        let request = WindowsFileDialogRequest(open: PlatformOpenPanelRequest(), host: .modal)
+        XCTAssertEqual(WindowsFileDialogResponse.chosen([share]).files(for: request).value?.first?.absoluteString, "file:////server/share/")
+    }
+
     func testOpenRoutesAllowedLinksLocalAndExtendedWindowsPaths() throws {
         let link = try XCTUnwrap(URL(string: "https://example.org/a%20b?q=1#c"))
         let local = try XCTUnwrap(URL(string: "file:///C:/Users/Alice/%D0%9E%D1%82%D1%87%D1%91%D1%82%201.txt"))
