@@ -7,6 +7,18 @@ import Postbox
 final class MessageEntryAdditionalDataTests: XCTestCase {
     override class func setUp() { ChatHistoryModelHooks.install(.placeholder) }
 
+    func testRowsCompareOverlayAndPlacementIndependently() {
+        let row = ChatHistoryEntryData()
+        XCTAssertEqual(row, ChatHistoryEntryData(nil, .init(isRevealed: nil)))
+        XCTAssertNotEqual(row, ChatHistoryEntryData(nil, .init(isRevealed: false)))
+        XCTAssertNotEqual(row, ChatHistoryEntryData(nil, .init(detailsExpanded: [1])))
+        XCTAssertNotEqual(row, ChatHistoryEntryData(nil, .init(quoteRevealed: [1])))
+        XCTAssertNotEqual(row, ChatHistoryEntryData(nil, .init(storyReadMaxId: 1)))
+        XCTAssertNotEqual(row, ChatHistoryEntryData(nil, .init(walletFiatRate: .init(unitsPerGram: 2, currencySymbol: "EUR"))))
+        XCTAssertNotEqual(row, ChatHistoryEntryData(isBelow: true))
+        XCTAssertNotEqual(row, ChatHistoryEntryData(isFakeMessage: true))
+    }
+
     func testDownloadSettingsSurviveHistoryProjectionAndOverlayCopies() {
         let defaults = MessageEntryAdditionalData().automaticDownload
         let disabled = defaults.settings.withUpdatedAutomaticDownload(false)
