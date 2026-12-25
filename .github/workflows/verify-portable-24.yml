@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  export-tests:
+  inspection:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
@@ -18,15 +18,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          repository: korolevpavel/telegram-macos
-          ref: b1f0931736401206228dfee827a6e1f9f14b2bb1
+          repository: korolevpavel/Loom
+          ref: 79f7d681baeddfd99ca18a41c3efc1124ff6ffc8
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Run relocated video export tests
+      - name: Run snapshot anchors and text visibility tests
         shell: bash
         run: |
           flags=()
@@ -34,6 +34,11 @@ jobs:
             export MSYS2_ARG_CONV_EXCL=/STACK:
             flags=(-Xlinker /STACK:8388608)
           fi
-          swift test --package-path packages/PlatformServices -j 4 "${flags[@]}" --filter VideoExportFileTests | tee export.log
-          grep -F 'testEmptyTracksAreLeftOut' export.log
-          grep -F 'testSoundWithoutItsTrackFails' export.log
+          swift test -j 4 "${flags[@]}" --filter 'PortableLoomViewTests|InteractionHostTests|InteractionRulesTests|PortableTextFindTests|PortableRowMembersTests'
+      - name: Run portable UI tests
+        if: runner.os == 'Linux'
+        run: |
+          swift test --skip-build --filter 'LoomUIPortableTests\.[A-F]'
+          swift test --skip-build --filter 'LoomUIPortableTests\.[G-M]'
+          swift test --skip-build --filter 'LoomUIPortableTests\.[N-S]'
+          swift test --skip-build --filter 'LoomUIPortableTests\.[T-Z]'
