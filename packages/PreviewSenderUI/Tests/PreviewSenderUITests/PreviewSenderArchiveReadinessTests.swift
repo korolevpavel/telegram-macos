@@ -90,7 +90,7 @@ final class PreviewSenderArchiveReadinessTests: XCTestCase {
         try Data("photo".utf8).write(to: photos.appendingPathComponent("1.jpg"))
         let links = [("folder", "../photos"), ("file", "../photos/1.jpg"), ("absolute", photos.path), ("broken", "../" + root.lastPathComponent)]
         for (name, target) in links { try manager.createSymbolicLink(atPath: picked.appendingPathComponent(name).path, withDestinationPath: target) }
-        let files = links.map { picked.appendingPathComponent($0.0) }, archive = previewArchive(id: arc4random(), files: files)
+        let files = links.map { picked.appendingPathComponent($0.0) }, archive = previewArchive(id: UInt32.random(in: .min ... .max), files: files)
         defer { for path in [root.path, archive.path] { try? manager.removeItem(atPath: path) } }
         var hooks = PreviewSenderChatHooks()
         hooks.archiveResourceReady = { _ in .single(true) }
