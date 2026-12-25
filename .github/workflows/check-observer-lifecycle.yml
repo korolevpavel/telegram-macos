@@ -1,0 +1,94 @@
+name: Test the observer lists without the desktop runner
+on:
+  push:
+    branches: [codex/check-observer-lifecycle]
+permissions:
+  contents: read
+jobs:
+  watch:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          repository: korolevpavel/Loom
+          ref: 48c1aebf6582648f01a283229aa4d7d5ecfe1c71
+          fetch-depth: 2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          repository: TelegramMessenger/telegram-macos
+          ref: 367e14198f08bae9d70cd77987a7acf4e1234f2d
+          path: tg
+          sparse-checkout: |
+            packages/PlatformServices
+            packages/PlatformIsolation
+            packages/BoundedInflate
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Check both event types and cancellation during delivery
+        shell: bash
+        env:
+          TG_ISOLATED_PROFILE: tc-observers
+        run: |
+          set -euo pipefail
+          mkdir -p ObserverCheck/Sources/ObserverCheck
+          head -1 Devkit/desktop/Package.swift > ObserverCheck/Package.swift
+          cat >> ObserverCheck/Package.swift <<'SWIFT'
+          import PackageDescription
+          let package = Package(name: "ObserverCheck",
+              dependencies: [.package(path: "../tg/packages/PlatformServices")],
+              targets: [.executableTarget(name: "ObserverCheck", dependencies: ["PlatformServices"],
+                  swiftSettings: [.define("LOOM_PLATFORM_SERVICES")])])
+          SWIFT
+          file=ObserverCheck/Sources/ObserverCheck/main.swift
+          for rev in HEAD^ HEAD; do
+            git show "$rev":Devkit/desktop/Sources/HostInput/HostObservers.swift > "$file"
+            if [[ "$rev" == HEAD^ ]]; then
+              git show "$rev":Devkit/desktop/Sources/WindowsClipboard/HostFilePreviews.swift | sed -n '/^private final class VisibilityObservers {/,/^}/p' >> "$file"
+            else
+              echo 'private typealias VisibilityObservers = HostEventObservers<Bool>' >> "$file"
+            fi
+            cat >> "$file" <<'SWIFT'
+          var starts = 0, stops = 0
+          private let visibility = VisibilityObservers(start: { starts += 1 }, stop: { stops += 1 })
+          var first: [Bool] = [], second: [Bool] = []
+          var token: PlatformObservation?
+          token = visibility.add { value in first.append(value); token?.cancel() }
+          let other = visibility.add { second.append($0) }
+          visibility.notify(true)
+          visibility.notify(false)
+          precondition(starts == 1 && stops == 0 && first == [true] && second == [true, false])
+          other.cancel()
+          other.cancel()
+          visibility.notify(true)
+          precondition(stops == 1 && second == [true, false])
+          let third = visibility.add { second.append($0) }
+          visibility.notify(false)
+          third.cancel()
+          precondition(starts == 2 && stops == 2 && second == [true, false, false])
+          var calls = 0
+          let observers = HostObservers()
+          let observation = observers.add { calls += 1 }
+          observers.notify()
+          observation.cancel()
+          observers.notify()
+          precondition(calls == 1)
+          print("Visibility and signal checks passed")
+          SWIFT
+            echo "$rev"
+            swift run --package-path ObserverCheck --build-system native -j 4 ObserverCheck
+          done
