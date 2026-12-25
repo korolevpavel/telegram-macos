@@ -44,3 +44,69 @@ public final class HeadlessUserVerification: PlatformUserVerification {
         return PlatformBlockObservation { work.cancel() }
     }
 }
+
+package final class VerificationTurn {
+    private let lock = NSLock()
+    private var next: (() -> Void)?
+    private var closed = false
+
+    package init() {}
+
+    fileprivate func then(_ start: @escaping () -> Void) {
+        let ready = lock.withLock {
+            if !closed { next = start }
+            return closed
+        }
+        if ready { start() }
+    }
+
+    package func close() {
+        lock.withLock {
+            closed = true
+            defer { next = nil }
+            return next
+        }?()
+    }
+}
+
+package final class DesktopVerification {
+    private let lock = NSLock()
+    private var known = PlatformBiometry.none
+    private var isRefreshing = false
+    private var last: VerificationTurn?
+    private let read: (@escaping (PlatformBiometry) -> Void) -> Void
+
+    package init(read: @escaping (@escaping (PlatformBiometry) -> Void) -> Void) {
+        self.read = read
+        refresh()
+    }
+
+    package var biometry: PlatformBiometry {
+        refresh()
+        return lock.withLock { known }
+    }
+
+    package func enqueue(_ turn: VerificationTurn, start: @escaping () -> Void, cancel: @escaping () -> Void) -> PlatformObservation {
+        let previous = lock.withLock {
+            defer { last = turn }
+            return last
+        }
+        if let previous { previous.then(start) } else { start() }
+        return PlatformBlockObservation(cancel)
+    }
+
+    private func refresh() {
+        let starts = lock.withLock {
+            defer { isRefreshing = true }
+            return !isRefreshing
+        }
+        guard starts else { return }
+        read { [weak self] value in
+            guard let self else { return }
+            self.lock.withLock {
+                self.known = value
+                self.isRefreshing = false
+            }
+        }
+    }
+}

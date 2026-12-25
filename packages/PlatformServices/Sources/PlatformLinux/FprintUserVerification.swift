@@ -21,16 +21,20 @@ public final class FprintUserVerification: PlatformUserVerification {
     private let bus: FprintBus
     private let schedule: Schedule
     private let deliver: (@escaping () -> Void) -> Void
-    private let lock = NSLock()
-    private var known = PlatformBiometry.none
-    private var isRefreshing = false
-    private var last: FprintRequest?
+    private let verification: DesktopVerification
 
     public init(bus: FprintBus, schedule: @escaping Schedule = FprintUserVerification.scheduleOnBackgroundQueue, deliver: @escaping (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }) {
         self.bus = bus
         self.schedule = schedule
         self.deliver = deliver
-        refresh()
+        verification = DesktopVerification { reply in
+            bus.defaultDevice { [weak bus] device in
+                guard let device else { return reply(.none) }
+                bus?.enrolledFingers(device: device) { fingers in
+                    reply(PlatformBiometry(kind: .fingerprint, isAvailable: !fingers.isEmpty))
+                }
+            }
+        }
     }
 
     public static func scheduleOnBackgroundQueue(_ delay: TimeInterval, _ action: @escaping () -> Void) -> PlatformObservation {
@@ -39,10 +43,7 @@ public final class FprintUserVerification: PlatformUserVerification {
         return PlatformBlockObservation { work.cancel() }
     }
 
-    public var biometry: PlatformBiometry {
-        refresh()
-        return lock.withLock { known }
-    }
+    public var biometry: PlatformBiometry { verification.biometry }
 
     public func verify(_ method: PlatformUserVerificationMethod, reason: String, completion: @escaping (Result<Void, PlatformUserVerificationError>) -> Void) -> PlatformObservation {
         let request = FprintRequest(bus: bus, schedule: schedule, deliver: deliver, completion: completion)
@@ -51,38 +52,7 @@ public final class FprintUserVerification: PlatformUserVerification {
             return PlatformBlockObservation { request.cancel() }
         }
         request.limitTime()
-        let previous: FprintRequest? = lock.withLock {
-            defer { last = request }
-            return last
-        }
-        if let previous = previous {
-            previous.whenClosed { request.start() }
-        } else {
-            request.start()
-        }
-        return PlatformBlockObservation { request.cancel() }
-    }
-
-    private func refresh() {
-        let starts: Bool = lock.withLock {
-            defer { isRefreshing = true }
-            return !isRefreshing
-        }
-        guard starts else { return }
-        bus.defaultDevice { [weak self] device in
-            guard let self = self else { return }
-            guard let device = device else { return self.remember(.none) }
-            self.bus.enrolledFingers(device: device) { [weak self] in
-                self?.remember(PlatformBiometry(kind: .fingerprint, isAvailable: !$0.isEmpty))
-            }
-        }
-    }
-
-    private func remember(_ biometry: PlatformBiometry) {
-        lock.withLock {
-            known = biometry
-            isRefreshing = false
-        }
+        return verification.enqueue(request.turn, start: request.start, cancel: request.cancel)
     }
 }
 
@@ -101,21 +71,13 @@ private final class FprintRequest {
     private var restarts = false
     private var attempts = FprintUserVerification.attempts
     private var observations: [PlatformObservation] = []
-    private var closedHandlers: [() -> Void] = []
+    let turn = VerificationTurn()
 
     init(bus: FprintBus, schedule: @escaping FprintUserVerification.Schedule, deliver: @escaping (@escaping () -> Void) -> Void, completion: @escaping (Result<Void, PlatformUserVerificationError>) -> Void) {
         self.bus = bus
         self.schedule = schedule
         self.deliver = deliver
         self.completion = completion
-    }
-
-    func whenClosed(_ handler: @escaping () -> Void) {
-        let isClosed: Bool = lock.withLock {
-            if phase != .closed { closedHandlers.append(handler) }
-            return phase == .closed
-        }
-        if isClosed { handler() }
     }
 
     func limitTime() {
@@ -251,12 +213,8 @@ private final class FprintRequest {
     }
 
     private func close() {
-        let handlers: [() -> Void] = lock.withLock {
-            defer { closedHandlers = [] }
-            phase = .closed
-            return closedHandlers
-        }
-        handlers.forEach { $0() }
+        lock.withLock { phase = .closed }
+        turn.close()
     }
 
     private func keep(_ observation: PlatformObservation) {
