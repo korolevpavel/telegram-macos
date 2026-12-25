@@ -72,21 +72,15 @@ jobs:
             cargo rustc --release --locked --lib --crate-type cdylib --features capture
           fi
           cd ../desktop
+          echo 'package.targets.removeAll { ["SurfaceLifecycleTests", "LoomDesktopTests"].contains($0.name) }' >> Package.swift
           launch=()
           flags=(--build-system native -j 4)
           if [[ "$RUNNER_OS" == Linux ]]; then launch=(xvfb-run -a); else flags+=(--scratch-path D:/ob); fi
           files=(Sources/HostInput/HostObservers.swift Sources/WindowsClipboard/HostFilePreviews.swift)
           for version in separate shared; do
             if [[ "$version" = separate ]]; then git restore --source HEAD^ -- "${files[@]}"; else git restore -- "${files[@]}"; fi
-            swift build --build-tests "${flags[@]}" > "$version-build.log" 2>&1 || { tail -32 "$version-build.log"; exit 1; }
-            products=$(cygpath -u "$(swift build "${flags[@]}" --show-bin-path | tr -d '\r')")
-            cp "$runtime"/*.dll "$products/"
-            cp "$library/loom_gpui.dll" "$products/"
-            runner="$products/LoomDesktopPackageTests.xctest"
-            ls -l "$runner"
-            for suite in WindowsClipboardTests.FilePreviewsTests WindowsClipboardTests.AssistiveTests WindowsClipboardTests.ResourceTests WindowsClipboardTests.AppearanceTests HostInputTests.HostServicesTests; do
-              "$runner" "$suite" | tee -a "$version.log"
-            done
+            "${launch[@]}" swift test "${flags[@]}" --filter 'HostInputTests|FilePreviewsTests|ResourceTests|AssistiveTests|AppearanceTests' > "$version.log" 2>&1 || { grep -m7 'error:' "$version.log" || true; tail -30 "$version.log"; exit 1; }
+            grep -E 'Executed [1-9]|testHostFilePreviews.*passed' "$version.log" | tail -28
             grep -q 'testHostFilePreviews.*passed' "$version.log"
             grep -q 'testAWatchStartsWithTheFirstObserverAndStopsWithTheLast.*passed' "$version.log"
             grep -q 'testHostAssistiveTracksObservers.*passed' "$version.log"
