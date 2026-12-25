@@ -1,0 +1,60 @@
+name: Test developer manifest preparation without a Mac window
+on:
+  push:
+    branches: [codex/check-studio-manifest]
+permissions:
+  contents: read
+jobs:
+  studio:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Prepare the package and verify the previously excluded tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift --version
+          for pair in packages/Loom:Loom tools/agent-harness:Dictator third-party/twidget:twidget third-party/widget-sandbox:widget-sandbox; do
+            path=${pair%:*}
+            git -c "submodule.$path.url=https://github.com/TelegramMessenger/${pair#*:}.git" submodule update --init --depth 1 -- "$path"
+          done
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libasound2-dev zlib1g-dev
+          fi
+          flags=(--package-path packages/AssistantStudio -j 4)
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            flags+=(--scratch-path D:/at -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH)
+          fi
+          file=packages/AssistantStudio/Tests/AssistantStudioTests/DeveloperManifestPreparationTests.swift
+          git show HEAD~2:packages/AssistantStudio/Package.swift | grep 'DeveloperManifestPreparationTests.swift'
+          git restore --source HEAD~2 -- "$file"
+          if swift test "${flags[@]}" --filter DeveloperManifestPreparationTests > before.log 2>&1; then tail -25 before.log; exit 1; fi
+          grep -iE 'error:.*LoomAssetServer' before.log | tail -3 || { grep -m8 'error:' before.log || true; tail -25 before.log; exit 1; }
+          git restore -- "$file"
+          swift test "${flags[@]}" --filter DeveloperManifestPreparationTests > after.log 2>&1 || { grep -m12 'error:' after.log || true; tail -32 after.log; exit 1; }
+          grep -E "DeveloperManifestPreparationTests.*passed|Executed [1-9]" after.log | tail -12
+          for n in 1 2; do
+            swift test "${flags[@]}" --skip-build --filter DeveloperManifestPreparationTests | tee focused.log
+            grep -F 'Executed 2 tests, with 0 failures' focused.log
+          done
+          swift test "${flags[@]}" --skip-build > full.log 2>&1 || { grep -m8 -E "error:|failed" full.log || true; tail -24 full.log; exit 1; }
+          grep -E 'Executed [1-9]' full.log | tail -8
