@@ -6,78 +6,76 @@ on:
 permissions:
   contents: read
 jobs:
-  inspection:
+  widgets:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          repository: korolevpavel/Loom
-          ref: b07ddb31eee7a82a3e4a1b16f2aee162829e56f9
+          repository: TelegramMessenger/telegram-macos
+          ref: 974c147f10cfcca414db547b3b85e0ae001b75a4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: candidate
+          sparse-checkout: packages/AIAssistantUI/Package.swift
+          sparse-checkout-cone-mode: false
+          ref: 84f89eb7170148bbf5f4598f4a81f30d03ea78db
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config xvfb
-      - name: Build capture host and exercise both finding types
+      - name: Fetch the pinned Loom sources
         shell: bash
-        working-directory: Devkit/desktop
-        env:
-          CARGO_PROFILE_RELEASE_LTO: 'false'
-          CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
-          CARGO_BUILD_JOBS: '3'
-          LOOM_HOST_AVX2: '0'
-          TG_ISOLATED_PROFILE: kor-flashes
         run: |
-          sed -e '/^cd /d' -e '/^swift build /,$d' package.sh > build-capture.sh
-          source build-capture.sh
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            export PATH="$(cygpath -u "$library"):$PATH"
-            swift build --build-tests -j 3 >build.log 2>&1 || { tail -40 build.log; grep -i "error:" build.log | tail -15; exit 1; }
-            products=$(cygpath -u "$(swift build --show-bin-path)")
-            runtime=$(dirname "$(cygpath -u "$(where.exe swiftCore.dll | head -1 | tr -d '\r')")")
-            cp "$runtime"/*.dll "$products/"
-            cp "$(cygpath -u "$library")/loom_gpui.dll" "$products/"
-            for file in vcruntime140.dll vcruntime140_1.dll msvcp140.dll; do
-              cp "$(cygpath -u "$SYSTEMROOT")/System32/$file" "$products/"
-            done
-            echo "$runtime" "$products"
-            ls -lh "$products/"*.{dll,exe}
-            where.exe swiftCore.dll
-            export PATH="$products:$runtime:$PATH"
-            set -x
-            "$products/LoomDesktop.exe" Tests/LoomDesktopTests/CheckScreens/flash-fixed.loom --check --find flashes --json good.json
-            status=0
-            "$products/LoomDesktop.exe" Tests/LoomDesktopTests/CheckScreens/flash.loom --check --find flashes --json bad.json || status=$?
-            test "$status" = 1
-            python -c "import json; assert not json.load(open('good.json'))['findings']; assert [(x['line'], x['kind']) for x in json.load(open('bad.json'))['findings']] == [(6,'flashes')]"
-            lib="$(cygpath -u "$LOCALAPPDATA")/Programs/Swift/Platforms/6.4.4/Windows.platform/Developer/Library"
-            for dir in "$lib"/*/usr/bin64; do
-              if [ -d "$dir" ]; then
-                export PATH="$dir:$PATH"
-                cp "$dir"/*.dll "$products/"
-              fi
-            done
-            where.exe XCTest.dll
-            runner="$products/LoomDesktopTests-test-runner.exe"
-            "$runner" --dump-tests-json > discovered.json
-            python -c "import json; d=json.load(open('discovered.json')); print([x['name'] for t in d['tests'] for x in t['tests']])"
-            "$runner" LoomDesktopTests.HoldsFirstTests | tee holds.log
-            "$runner" LoomDesktopTests.ScreenCheckTests | tee check.log
-            grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' holds.log
-            grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' check.log
-          else
-            export LD_LIBRARY_PATH="$library:${LD_LIBRARY_PATH:-}"
-            xvfb-run -a swift test -j 3 --filter 'HoldsFirstTests|ScreenCheckTests'
-          fi
+          git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
+          git submodule update --init --depth 1 -- packages/Loom
+      - name: Confirm the product is absent before changing the manifest
+        shell: bash
+        run: |
+          if swift build --package-path packages/AIAssistantUI --product WidgetHTMLCompiler -j 4 > control.log 2>&1; then exit 1; fi
+          grep -i WidgetHTMLCompiler control.log
+          cp candidate/packages/AIAssistantUI/Package.swift packages/AIAssistantUI/Package.swift
+          git diff -- packages/AIAssistantUI/Package.swift
+      - run: swift build --package-path packages/AIAssistantUI --product WidgetHTMLCompiler -j 4
+      - name: Compile the generated Swift and verify the bytes
+        shell: bash
+        run: |
+          python -X utf8 - <<'PY'
+          from pathlib import Path
+          import tempfile, subprocess, os
+          package = Path("packages/AIAssistantUI")
+          sources = sorted((package / "Sources/AIAssistantUI/WidgetHTML").glob("*.html"))
+          assert len(sources) == 6
+          suffix = ".exe" if os.name == "nt" else ""
+          opts = ["--package-path", str(package)]
+          if os.environ.get("CHECK_SCRATCH"):
+              opts.extend(["--scratch-path", os.environ["CHECK_SCRATCH"]])
+          binary = Path(subprocess.check_output(["swift", "build", *opts, "--show-bin-path"], text=True).strip()) / ("WidgetHTMLCompiler" + suffix)
+          with tempfile.TemporaryDirectory(prefix="widget test ") as folder:
+              root = Path(folder)
+              extra = root / "UnicodeWidget.html"
+              extra.write_bytes('Тест "🙂" \\ \\(x)\r\n'.encode("utf-8"))
+              files = [*sources, extra]
+              output = root / "Widgets.swift"
+              subprocess.run([binary, output, *files], check=True)
+              main = root / "main.swift"
+              main.write_text("import Foundation\n" + "".join(f"enum {p.stem} {{}}\nlet input{i} = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[{i}]))\nprecondition(Data({p.stem}.html.utf8) == input{i})\n" for i,p in enumerate(files, 1)), encoding="utf-8")
+              check = root / ("check" + suffix)
+              subprocess.run(["swiftc", main, output, "-o", check], check=True)
+              subprocess.run([check, *files], check=True)
+              print("All six app widgets and the Unicode, quotes, backslash and CRLF fixture round-tripped byte for byte.")
+          PY
+      - name: Run both recorded assistant test suites
+        run: python -B tools/test-linux-parsers AssistantMotionTests AssistantRulesTests
+      - name: Run the Linux package including DuckWire
+        if: runner.os == 'Linux'
+        run: swift test --package-path packages/AIAssistantUI -j 4
