@@ -11,24 +11,37 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]
+        os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          ref: cfa14a8495b92a861227c78c2d650a646b96537f
           fetch-depth: 2
-          ref: df71842e9974659ac85875750f6421bc0204bebf
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        if: runner.os == 'Windows'
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Check both failures on the original code
+      - name: Fail both initial deadline tests before the change
         shell: bash
         run: |
-          p=packages/PlatformServices/Sources/PlatformLinux/DesktopNotificationStore.swift
+          p=packages/PlatformServices/Sources/PlatformWindows/WindowsFileThumbnails.swift
           git restore --source HEAD^ -- "$p"
-          if swift test --package-path packages/PlatformServices --filter 'testLateReplacementDoesNotRollBackANewerSuccess|testAcceptedEditReleasesOlderPictures' -j 4 > /tmp/control.log 2>&1; then exit 1; fi
-          grep 'testLateReplacementDoesNotRollBackANewerSuccess.*XCTAssertFalse failed' /tmp/control.log
-          grep 'testAcceptedEditReleasesOlderPictures.*XCTAssertFalse failed' /tmp/control.log
+          flags=()
+          if [[ "$RUNNER_OS" == Windows ]]; then flags=(-Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --disable-index-store); fi
+          if swift test --package-path packages/PlatformServices --filter 'testTimeoutBeforeTheFirstFileCheck|testTimeoutInsideTheFirstFileCheck' -j 4 "${flags[@]}" >/tmp/original.log 2>&1; then exit 1; fi
+          grep -i 'testTimeoutBeforeTheFirstFileCheck.*failed' /tmp/original.log || { tail -25 /tmp/original.log;exit 1; }
+          grep -i 'testTimeoutInsideTheFirstFileCheck.*failed' /tmp/original.log
           git restore -- "$p"
-      - name: Run every Linux platform test
-        run: swift test --package-path packages/PlatformServices --filter PlatformLinuxTests -j 4
+      - name: Check Windows thumbnail lifecycle
+        shell: bash
+        run: |
+          flags=()
+          if [[ "$RUNNER_OS" == Windows ]]; then flags=(-Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --disable-index-store); fi
+          swift test --package-path packages/PlatformServices --filter WindowsFileThumbnailsTests -j 4 "${flags[@]}"
+      - name: Check every Windows platform test in the portable runner
+        run: python3 -B tools/test-linux-parsers PlatformWindowsTests
