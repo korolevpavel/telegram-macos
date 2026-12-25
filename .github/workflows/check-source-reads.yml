@@ -1,0 +1,45 @@
+name: Check screen source reads after cancellation
+on:
+  push:
+    branches: [codex/check-source-reads]
+permissions:
+  contents: read
+jobs:
+  sources:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Reproduce late reads on the unchanged dispatcher
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift --version
+          file=packages/PlatformServices/Sources/PlatformServices/PlatformScreenSharing.swift
+          git restore --source HEAD~2 -- "$file"
+          if swift test --package-path packages/PlatformServices -j 4 --filter testObserversHearOnlyAboutChanges > before.log 2>&1; then exit 1; fi
+          grep -F 'Read sources after cancellation' before.log || { tail -32 before.log; exit 1; }
+          grep -E 'WindowsScreenSharingTests.*testObserversHearOnlyAboutChangesUntilTheyCancel.*failed' before.log
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            grep -E 'LinuxX11ScreenSharingTests.*testObserversHearOnlyAboutChangesAndWindowsKeepTheirPlaces.*failed' before.log
+          fi
+          git restore -- "$file"
+      - name: Run source and observation tests
+        run: swift test --package-path packages/PlatformServices -j 4 --filter 'ScreenSharingTests|PlatformWatchTests'
