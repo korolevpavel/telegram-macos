@@ -1,0 +1,85 @@
+name: Test LoomDesktop service observers
+on:
+  push:
+    branches: [codex/check-desktop-service-observers]
+permissions:
+  contents: read
+jobs:
+  watch:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          repository: korolevpavel/Loom
+          ref: 48c1aebf6582648f01a283229aa4d7d5ecfe1c71
+          fetch-depth: 2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          repository: TelegramMessenger/telegram-macos
+          ref: 367e14198f08bae9d70cd77987a7acf4e1234f2d
+          path: tg
+          sparse-checkout: |
+            packages/PlatformServices
+            packages/PlatformIsolation
+            packages/BoundedInflate
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config x11-apps x11-xserver-utils x11-xkb-utils xdotool xvfb
+      - name: Build the portable host and run window input tests
+        shell: bash
+        env:
+          TG_ISOLATED_PROFILE: tc-day-keydemo
+          LOOM_HOST_EFFECTS: '0'
+          CARGO_PROFILE_RELEASE_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+          CARGO_BUILD_JOBS: '4'
+        run: |
+          set -euo pipefail
+          swift --version
+          rustup toolchain install 1.100.0 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.100.0
+          export LOOM_PLATFORM_SERVICES="$PWD/tg/packages/PlatformServices"
+          if [[ "$RUNNER_OS" == Windows ]]; then export LOOM_PLATFORM_SERVICES=$(cygpath -m "$LOOM_PLATFORM_SERVICES"); fi
+          cd Devkit/gpui
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            library=$(cargo rustc --release --locked --lib --crate-type cdylib --features capture --message-format=json-render-diagnostics | python ../desktop/package-library.py loom_gpui.dll)
+            library=$(cygpath -m "$library")
+            cp "$library/loom_gpui.dll.lib" "$library/loom_gpui.lib"
+            export LOOM_HOST_LIBRARY="$library"
+            export PATH="$(cygpath -u "$library"):$PATH"
+            where.exe swiftCore.dll
+            runtime=$(dirname "$(cygpath -u "$(where.exe swiftCore.dll | head -1 | tr -d '\r')")")
+            export PATH="$runtime:$PATH"
+          else
+            cargo rustc --release --locked --lib --crate-type cdylib --features capture
+          fi
+          cd ../desktop
+          launch=()
+          flags=(--build-system native -j 4)
+          if [[ "$RUNNER_OS" == Linux ]]; then launch=(xvfb-run -a); else flags+=(--scratch-path D:/ob); fi
+          files=(Sources/HostInput/HostObservers.swift Sources/WindowsClipboard/HostFilePreviews.swift)
+          for version in separate shared; do
+            if [[ "$version" = separate ]]; then git restore --source HEAD^ -- "${files[@]}"; else git restore -- "${files[@]}"; fi
+            "${launch[@]}" swift test "${flags[@]}" --filter 'HostInputTests|WindowsClipboardTests' > "$version.log" 2>&1 || { grep -m7 'error:' "$version.log" || true; tail -30 "$version.log"; exit 1; }
+            grep -E 'Executed [1-9]|testHostFilePreviews.*passed' "$version.log" | tail -28
+            grep -q 'testHostFilePreviews.*passed' "$version.log"
+          done
+          git diff --exit-code -- "${files[@]}"
