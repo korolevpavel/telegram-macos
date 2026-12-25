@@ -14,7 +14,6 @@ jobs:
       CARGO_PROFILE_RELEASE_DEBUG: '0'
       CARGO_INCREMENTAL: '0'
       TG_ISOLATED_PROFILE: tc-linux-sample
-      TELEGRAM_ENGINE: ${{ runner.temp }}/TelegramEngine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -24,6 +23,7 @@ jobs:
           set -euo pipefail
           df -h .
           swift --version
+          echo "TELEGRAM_ENGINE=$RUNNER_TEMP/TelegramEngine" >> "$GITHUB_ENV"
           for item in packages/Loom tools/agent-harness submodules/tlottie submodules/tg_owt submodules/tgcalls; do
             source=$(git config -f .gitmodules --get submodule."$item".url)
             git config submodule."$item".url "${source/git@github.com:/https://github.com/}"
