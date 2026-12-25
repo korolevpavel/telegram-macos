@@ -19,9 +19,16 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-          ref: e96a5884ffdd88b54f5494c58f3aeab5082d6f78
+          ref: df71842e9974659ac85875750f6421bc0204bebf
       - run: swift --version
-      - name: Run all optimized Linux tests with shared fixtures
-        run: python3 -B tools/test-linux-parsers PlatformLinuxTests
-      - name: Ordinary Release builds still build without test access
-        run: swift build --package-path packages/PlatformServices -c release --target SecurityKeyFixtures -j 4
+      - name: Check both failures on the original code
+        shell: bash
+        run: |
+          p=packages/PlatformServices/Sources/PlatformLinux/DesktopNotificationStore.swift
+          git restore --source HEAD^ -- "$p"
+          if swift test --package-path packages/PlatformServices --filter 'testLateReplacementDoesNotRollBackANewerSuccess|testAcceptedEditReleasesOlderPictures' -j 4 > /tmp/control.log 2>&1; then exit 1; fi
+          grep 'testLateReplacementDoesNotRollBackANewerSuccess.*XCTAssertFalse failed' /tmp/control.log
+          grep 'testAcceptedEditReleasesOlderPictures.*XCTAssertFalse failed' /tmp/control.log
+          git restore -- "$p"
+      - name: Run every Linux platform test
+        run: swift test --package-path packages/PlatformServices --filter PlatformLinuxTests -j 4
