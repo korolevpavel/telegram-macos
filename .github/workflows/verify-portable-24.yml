@@ -6,47 +6,39 @@ on:
 permissions:
   contents: read
 jobs:
-  editing:
+  inspection:
+    if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]
+        os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 65
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           repository: korolevpavel/Loom
-          ref: decf6905e0c088aef158917626e960a237f0a7e5
-      - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config x11-apps x11-xserver-utils x11-xkb-utils xdotool xvfb
-      - name: Reproduce and test dedicated editing keys
-        working-directory: Devkit/gpui
+          ref: 8ea92d80c4c844ce6fcbb5f8d6bf36a6c64e7b78
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        if: runner.os == 'Windows'
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - run: swift --version
+      - name: Run snapshot anchors and text visibility tests
         shell: bash
-        env:
-          CARGO_PROFILE_TEST_DEBUG: '0'
-          CARGO_INCREMENTAL: '0'
-          TG_ISOLATED_PROFILE: kor-editing-keys
         run: |
-          set -euxo pipefail
-          rustup toolchain install 1.100.0 --profile minimal
-          export RUSTUP_TOOLCHAIN=1.100.0
-          launch=()
-          if [[ "$RUNNER_OS" == Linux ]];then
-            launch=(xvfb-run -a)
-            xvfb-run -a bash -c 'setxkbmap -model pc105 -layout us; xmodmap -pke | grep -E "XF86(Cut|Copy|Paste)" || grep -E "XF86(Cut|Copy|Paste)" /usr/share/X11/xkb/symbols/inet'
+          flags=()
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export MSYS2_ARG_CONV_EXCL=/STACK:
+            flags=(-Xlinker /STACK:8388608)
           fi
-          p=src/desktop/window.rs
-          sed -i '/"copy" if stroke.modifiers == Modifiers::none()/d;/"cut" if stroke.modifiers == Modifiers::none()/d;/"paste" if stroke.modifiers == Modifiers::none()/d' "$p"
-          run_suite() {
-            "${launch[@]}" cargo test --locked --features capture --lib -- "$1" --test-threads=1
-          }
-          if run_suite dedicated_clipboard_keys >red.log 2>&1;then exit 1;fi
-          tail -32 red.log
-          grep -F 'left: [[], [], []]' red.log
-          git restore --worktree -- "$p"
-          run_suite desktop::window::tests::
-          run_suite desktop::field::tests::
+          swift test -j 4 "${flags[@]}" --filter 'PortableLoomViewTests|InteractionHostTests|InteractionRulesTests|PortableTextFindTests|PortableRowMembersTests'
+      - name: Run portable UI tests
+        if: runner.os == 'Linux'
+        run: |
+          swift test --skip-build --filter 'LoomUIPortableTests\.[A-F]'
+          swift test --skip-build --filter 'LoomUIPortableTests\.[G-M]'
+          swift test --skip-build --filter 'LoomUIPortableTests\.[N-S]'
+          swift test --skip-build --filter 'LoomUIPortableTests\.[T-Z]'
