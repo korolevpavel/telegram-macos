@@ -1,0 +1,27 @@
+name: Cancel a portal location request during session setup
+on:
+  push:
+    branches: [codex/check-location-cancel]
+permissions:
+  contents: read
+jobs:
+  location:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Reproduce the cancellation hang
+        run: |
+          swift --version
+          file=packages/PlatformServices/Sources/PlatformLinux/PortalLocation.swift
+          git restore --source HEAD~2 -- "$file"
+          if swift test --package-path packages/PlatformServices --filter testCancellingCanReleaseAPendingSessionReply -j 4 > before.log 2>&1; then exit 1; fi
+          grep -iE 'testCancellingCanReleaseAPendingSessionReply.*failed' before.log || { tail -45 before.log; exit 1; }
+          grep -i 'Cancellation returned' before.log
+          git restore -- "$file"
+      - name: Run all location tests
+        run: swift test --package-path packages/PlatformServices -j 4 --filter 'LocationTests|GeocoderTests'
