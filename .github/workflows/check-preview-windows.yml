@@ -37,11 +37,14 @@ jobs:
           git clone --filter=blob:none --single-branch --branch loom-macos-pin --no-checkout https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
           cd submodules/telegram-ios
           git sparse-checkout init --cone
-          git sparse-checkout set submodules/SSignalKit submodules/SimBindRules submodules/ManagedFile submodules/Utils submodules/Emoji submodules/MediaPreuploadRegistry submodules/TelegramUI/Components/RichTextEditor submodules/TelegramCore submodules/PasscodeCore submodules/Postbox submodules/MTProtoRustEngine submodules/WalletContext submodules/sqlcipher submodules/WebProxyTransport submodules/TelegramApi third-party/lean-runtime third-party/mtproto-engine build-system/SwiftTL build-system/lean
+          git sparse-checkout set submodules/SSignalKit submodules/SimBindRules submodules/ManagedFile submodules/Utils submodules/Emoji submodules/MediaPreuploadRegistry submodules/TelegramUI/Components/RichTextEditor submodules/TelegramUI/Components/PeerInfo submodules/MediaPlayer submodules/TelegramCore submodules/PasscodeCore submodules/Postbox submodules/MTProtoRustEngine submodules/WalletContext submodules/sqlcipher submodules/WebProxyTransport submodules/TelegramApi third-party/lean-runtime third-party/mtproto-engine build-system/SwiftTL build-system/lean
           git checkout --detach d97259c9d03100d284a1a1fe1da3428795872cfc
           git submodule update --init -- third-party/mtproto-engine
           git rev-parse HEAD
           git -C third-party/mtproto-engine rev-parse HEAD
+          cd ../..
+          test -s packages/TelegramMedia/ProfileMusicAnalysis/ProfileMusicAnalysis.swift
+          test -s packages/TelegramMedia/Sources/MediaPlayerAudioFeatureTap.swift
       - name: Stage TelegramEngine
         run: python -B tools/engine/stage.py $env:TELEGRAM_ENGINE
       - name: Build native engine
