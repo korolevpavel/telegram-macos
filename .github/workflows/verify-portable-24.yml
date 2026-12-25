@@ -33,11 +33,13 @@ jobs:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Fetch the pinned Loom sources
+      - name: Verify with the upstream portable shader build
         shell: bash
         run: |
           git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
           git submodule update --init --depth 1 -- packages/Loom
+          git -C packages/Loom fetch --depth 1 origin af227083dd4b4ab8a9596034f2aafa6087d267ce
+          git -C packages/Loom checkout --detach FETCH_HEAD
       - name: Exercise screen compilation and skin validation
         shell: python
         env:
