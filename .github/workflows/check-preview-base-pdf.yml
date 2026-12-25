@@ -1,0 +1,41 @@
+name: Isolate the Windows PDF test on the unmodified preview base
+on:
+  push:
+    branches: [codex/check-preview-base-pdf]
+permissions:
+  contents: read
+jobs:
+  sources:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Run the unmodified test on the original package
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift --version
+          test "$(git rev-parse HEAD^)" = b6e6e4bf8a1b1ddaff32d1cc9eda1e1c715c28f5
+          git diff --exit-code HEAD^ HEAD -- packages/
+          if swift test --package-path packages/PlatformServices --scratch-path D:/pv -j 4 --filter PortablePDFTests > base.log 2>&1; then tail -8 base.log; else
+            grep -E 'error: |Executed [1-9]' base.log |tail -12
+            grep 'testAFontReachedThroughALinkIsRead.*XCTAssertNotNil failed' base.log
+            grep 'Executed 23 tests, with 1 failure' base.log
+          fi
