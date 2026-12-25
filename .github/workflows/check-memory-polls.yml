@@ -1,0 +1,44 @@
+name: Cancel memory pressure monitoring
+on:
+  push:
+    branches: [codex/check-memory-polls]
+permissions:
+  contents: read
+jobs:
+  watch:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Check that the unmodified observers keep reading and hang
+        shell: bash
+        run: |
+          swift --version
+          files=(packages/PlatformServices/Sources/PlatformLinux/LinuxMemoryPressure.swift packages/PlatformServices/Sources/PlatformWindows/WindowsMemoryPressure.swift packages/PlatformServices/Sources/PlatformServices/PlatformMemoryPressure.swift)
+          git restore --source HEAD~2 -- "${files[@]}"
+          if swift test --package-path packages/PlatformServices --filter MemoryPressureTests -j 4 > before.log 2>&1; then exit 1; fi
+          grep -iE 'testReleasingTheMemoryHandlerCanCancelTheSameObserver.*failed' before.log || { tail -45 before.log; exit 1; }
+          grep -iE 'WindowsMemoryPressureTests.*testCancellingStopsListening.*failed' before.log
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            grep -iE 'LinuxMemoryPressureTests.*testCancellingStopsListening.*failed' before.log
+          fi
+          git restore -- "${files[@]}"
+      - name: Run pressure tests
+        run: swift test --package-path packages/PlatformServices -j 4 --filter MemoryPressureTests
