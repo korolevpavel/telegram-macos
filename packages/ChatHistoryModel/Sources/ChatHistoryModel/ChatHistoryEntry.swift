@@ -29,7 +29,7 @@ public struct WalletFiatRateProjection: Equatable {
     }
 }
 
-public struct MessageEntryAdditionalData: ValueEquatable {
+public struct MessageEntryAdditionalData: Equatable {
     public struct ReactionsProjection: ValueEquatable {
         public let hash: Int32
         public let enabledValues: [MessageReaction.Reaction]
@@ -164,46 +164,6 @@ public struct MessageEntryAdditionalData: ValueEquatable {
         self.summarize = summarize
         self.walletFiatRate = walletFiatRate
     }
-
-    public func isValueEqual(to other: MessageEntryAdditionalData) -> Bool {
-        let lhs = self
-        let rhs = other
-        if lhs.isThreadLoading != rhs.isThreadLoading { return false }
-        if lhs.factCheckRevealed != rhs.factCheckRevealed { return false }
-        if lhs.solutionRevealed != rhs.solutionRevealed { return false }
-        if lhs.canHighlightLinks != rhs.canHighlightLinks { return false }
-        if lhs.isRevealed != rhs.isRevealed { return false }
-        if lhs.storyReadMaxId != rhs.storyReadMaxId { return false }
-
-        if lhs.pollStateData != rhs.pollStateData { return false }
-        if lhs.updatingMedia != rhs.updatingMedia { return false }
-        if lhs.highlightFoundText != rhs.highlightFoundText { return false }
-        if lhs.summarize != rhs.summarize { return false }
-        if lhs.walletFiatRate != rhs.walletFiatRate { return false }
-        if lhs.translate != rhs.translate { return false }
-        if lhs.replyTranslate != rhs.replyTranslate { return false }
-        if lhs.transcriptionTranslate != rhs.transcriptionTranslate { return false }
-        if lhs.transribeState != rhs.transribeState { return false }
-        if lhs.usesLocalVoiceTranscription != rhs.usesLocalVoiceTranscription { return false }
-        if lhs.localVoiceTranscription != rhs.localVoiceTranscription { return false }
-        if lhs.messageEffect != rhs.messageEffect { return false }
-        if lhs.storedEvent != rhs.storedEvent { return false }
-
-        if lhs.cachedData != rhs.cachedData { return false }
-        if lhs.reactions != rhs.reactions { return false }
-        if lhs.savedMessageTags != rhs.savedMessageTags { return false }
-        if lhs.monoforumState != rhs.monoforumState { return false }
-        if lhs.recommendedChannels != rhs.recommendedChannels { return false }
-        if lhs.authorStoryStats != rhs.authorStoryStats { return false }
-        if lhs.quoteRevealed != rhs.quoteRevealed { return false }
-        if lhs.detailsExpanded != rhs.detailsExpanded { return false }
-        if lhs.automaticDownload != rhs.automaticDownload { return false }
-        if lhs.chatTheme != rhs.chatTheme { return false }
-
-        if lhs.codeSyntaxData != rhs.codeSyntaxData { return false }
-
-        return true
-    }
 }
 
 public struct HighlightFoundText: Equatable {
@@ -223,7 +183,7 @@ private struct HistoryNoticeId: Hashable {
     let stableId: UInt32
 }
 
-public struct ChatHistoryEntryData: ValueEquatable {
+public struct ChatHistoryEntryData: Equatable {
     public let isFakeMessage: Bool
     public let isBelow: Bool
     fileprivate var notice: HistoryNoticeId.Kind?
@@ -242,17 +202,6 @@ public struct ChatHistoryEntryData: ValueEquatable {
         self.autoPlay = autoPlay
         self.isFakeMessage = isFakeMessage
         self.isBelow = isBelow
-    }
-
-    public func isValueEqual(to other: ChatHistoryEntryData) -> Bool {
-        let lhs = self
-        let rhs = other
-        if lhs.isFakeMessage != rhs.isFakeMessage { return false }
-        if lhs.isBelow != rhs.isBelow { return false }
-        if lhs.notice != rhs.notice { return false }
-        if lhs.location != rhs.location { return false }
-        if lhs.autoPlay != rhs.autoPlay { return false }
-        return lhs.additionData == rhs.additionData
     }
 }
 

@@ -42,7 +42,7 @@
   "packages/ChatExportUI:tests": 3335,
   "packages/ChatHeaderPanels:sources": 4385,
   "packages/ChatHeaderPanels:tests": 311,
-  "packages/ChatHistoryModel:sources": 5188,
+  "packages/ChatHistoryModel:sources": 5137,
   "packages/ChatHistoryModel:tests": 1840,
   "packages/ChatHistoryPosition:sources": 4338,
   "packages/ChatHistoryPosition:tests": 5007,
