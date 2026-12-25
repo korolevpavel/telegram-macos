@@ -52,7 +52,7 @@
   "packages/ChatListUI:tests": 4016,
   "packages/ChatMessageContent:sources": 6735,
   "packages/ChatMessageContent:tests": 1223,
-  "packages/ChatModeTypes:sources": 8239,
+  "packages/ChatModeTypes:sources": 8201,
   "packages/ChatModeTypes:tests": 1454,
   "packages/ChatUI:sources": 40065,
   "packages/ChatUI:tests": 22970,
