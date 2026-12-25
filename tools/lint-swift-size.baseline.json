@@ -216,7 +216,7 @@
   "packages/TelegramMediaResources:tests": 649,
   "packages/TelegramTheme:sources": 5115,
   "packages/TelegramTheme:tests": 3542,
-  "packages/TelegramUtils:sources": 3354,
+  "packages/TelegramUtils:sources": 3328,
   "packages/TelegramUtils:tests": 1585,
   "packages/TelegramXPC:sources": 7802,
   "packages/TelegramXPC:tests": 5874,
