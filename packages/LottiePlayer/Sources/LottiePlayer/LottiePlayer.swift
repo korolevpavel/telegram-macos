@@ -1246,53 +1246,15 @@ public enum LottiePlayPolicy : Hashable, ValueEquatable {
     case framesCount(Int32)
     case onceToFrame(Int32)
     case playCount(Int32)
-    
-    
-    public func isValueEqual(to rhs: LottiePlayPolicy) -> Bool {
-    
-    
-        let lhs = self
-        switch lhs {
-        case .loop:
-            if case .loop = rhs {
-                return true
-            }
-        case let .loopAt(firstStart, range):
-            if case .loopAt(firstStart, range) = rhs {
-                return true
-            }
-        case .once:
-            if case .once = rhs {
-                return true
-            }
-        case .onceEnd:
-            if case .onceEnd = rhs {
-                return true
-            }
-        case .toEnd:
-            if case .toEnd = rhs {
-                return true
-            }
-        case .toStart:
-            if case .toStart = rhs {
-                return true
-            }
-        case let .framesCount(count):
-            if case .framesCount(count) = rhs {
-                return true
-            }
-        case let .onceToFrame(count):
-            if case .onceToFrame(count) = rhs {
-                return true
-            }
-        case .playCount:
-            if case .playCount = rhs {
-                return true
-            }
-        }
-        return false
-    }
 
+    public func isValueEqual(to rhs: LottiePlayPolicy) -> Bool {
+        switch (self, rhs) {
+        case (.toEnd, .toEnd), (.toStart, .toStart), (.playCount, .playCount):
+            return true
+        default:
+            return self == rhs
+        }
+    }
 }
 
 public struct LottieColor : Equatable {
