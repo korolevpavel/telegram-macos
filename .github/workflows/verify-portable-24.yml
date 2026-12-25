@@ -6,48 +6,78 @@ on:
 permissions:
   contents: read
 jobs:
-  chat:
+  inspection:
     if: github.repository == 'korolevpavel/telegram-macos'
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 28
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          repository: TelegramMessenger/telegram-macos
-          ref: 986a50acb7bbdb50e8c042c6fa382f060f7e45b4
+          repository: korolevpavel/Loom
+          ref: b07ddb31eee7a82a3e4a1b16f2aee162829e56f9
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         if: runner.os == 'Windows'
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
       - run: swift --version
-      - name: Prepare Linux dependencies
-        if: runner.os == 'Linux'
+      - if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y libasound2-dev nasm libfontconfig1-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
-          echo "TELEGRAM_ENGINE=$RUNNER_TEMP/engine" >> "$GITHUB_ENV"
-      - name: Keep build paths short for Swift on Windows
-        if: runner.os == 'Windows'
-        run: |
-          "TELEGRAM_ENGINE=D:\eng" >> $env:GITHUB_ENV
-          "SWIFTPM_SCRATCH_PATH=D:\build-chat" >> $env:GITHUB_ENV
-      - name: Fetch public dependencies
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config xvfb
+      - name: Build capture host and exercise both finding types
         shell: bash
+        working-directory: Devkit/desktop
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+          CARGO_BUILD_JOBS: '3'
+          LOOM_HOST_AVX2: '0'
+          TG_ISOLATED_PROFILE: kor-flashes
         run: |
-          echo ZGlmZiAtLWdpdCBhL3BhY2thZ2VzL0NoYXRVSS9QYWNrYWdlLnN3aWZ0IGIvcGFja2FnZXMvQ2hhdFVJL1BhY2thZ2Uuc3dpZnQKaW5kZXggMmIwZmE0MzEuLjkyYTRjYjI5IDEwMDY0NAotLS0gYS9wYWNrYWdlcy9DaGF0VUkvUGFja2FnZS5zd2lmdAorKysgYi9wYWNrYWdlcy9DaGF0VUkvUGFja2FnZS5zd2lmdApAQCAtMTQ5LDE3ICsxNDksMTcgQEAgbGV0IHBvcnRhYmxlT25seSA9IHRydWUKICNlbmRpZgogCiBpZiBwb3J0YWJsZU9ubHkgewotbGV0IGVuZ2luZSA9IENvbnRleHQuZW52aXJvbm1lbnRbIlRFTEVHUkFNX0VOR0lORSJdID8/ICIiCi1pZiBlbmdpbmUuaXNFbXB0eSB7CitndWFyZCBsZXQgZW5naW5lID0gQ29udGV4dC5lbnZpcm9ubWVudFsiVEVMRUdSQU1fRU5HSU5FIl0sICFlbmdpbmUuaXNFbXB0eSBlbHNlIHsKICAgICBGaWxlSGFuZGxlLnN0YW5kYXJkRXJyb3Iud3JpdGUoRGF0YSgiVEVMRUdSQU1fRU5HSU5FIGlzIG5vdCBzZXQ6IHJ1biB0b29scy9lbmdpbmUvc3RhZ2UucHkgPGZvbGRlcj4gYW5kIHNldCBpdCB0byB0aGUgYWJzb2x1dGUgcGF0aCBvZiB0aGF0IGZvbGRlclxuIi51dGY4KSkKICAgICBleGl0KDEpCiB9CiBsZXQgZW5naW5lTW9kdWxlczogW1RhcmdldC5EZXBlbmRlbmN5XSA9IFsiUG9zdGJveCIsICJTd2lmdFNpZ25hbEtpdCIsICJUZWxlZ3JhbUNvcmUiXS5tYXAgeyAucHJvZHVjdChuYW1lOiAkMCwgcGFja2FnZTogIlRlbGVncmFtRW5naW5lIikgfQogcGFja2FnZS5wbGF0Zm9ybXMgPSBuaWwKIHBhY2thZ2UucHJvZHVjdHMgPSBbXQotcGFja2FnZS5kZXBlbmRlbmNpZXMgPSBbLnBhY2thZ2UobmFtZTogIlRlbGVncmFtRW5naW5lIiwgcGF0aDogZW5naW5lKV0KLXBhY2thZ2UudGFyZ2V0cyA9IFsKLSAgICAudGFyZ2V0KG5hbWU6ICJDaGF0UGVlclJ1bGVzIiwgZGVwZW5kZW5jaWVzOiBlbmdpbmVNb2R1bGVzKSwKLSAgICAudGVzdFRhcmdldChuYW1lOiAiQ2hhdFBlZXJSdWxlc1Rlc3RzIiwgZGVwZW5kZW5jaWVzOiBbIkNoYXRQZWVyUnVsZXMiXSArIGVuZ2luZU1vZHVsZXMpLAotXQorcGFja2FnZS5kZXBlbmRlbmNpZXMgPSBbLnBhY2thZ2UobmFtZTogIlRlbGVncmFtRW5naW5lIiwgcGF0aDogZW5naW5lKSwgLnBhY2thZ2UocGF0aDogIi4uL0ZvdW5kYXRpb25VdGlscyIpXQorcGFja2FnZS50YXJnZXRzID0gWyJDaGF0UGVlclJ1bGVzIiwgIkNoYXRQb2xsUnVsZXMiXS5mbGF0TWFwIHsgbmFtZSAtPiBbVGFyZ2V0XSBpbgorICAgIGxldCBkZXBlbmRlbmNpZXMgPSBuYW1lID09ICJDaGF0UG9sbFJ1bGVzIiA/IFsiRm91bmRhdGlvblV0aWxzIl0gKyBlbmdpbmVNb2R1bGVzIDogZW5naW5lTW9kdWxlcworICAgIHJldHVybiBbLnRhcmdldChuYW1lOiBuYW1lLCBkZXBlbmRlbmNpZXM6IGRlcGVuZGVuY2llcyksCisgICAgICAgICAgICAudGVzdFRhcmdldChuYW1lOiBuYW1lICsgIlRlc3RzIiwgZGVwZW5kZW5jaWVzOiBbLnRhcmdldChuYW1lOiBuYW1lKV0gKyBlbmdpbmVNb2R1bGVzKV0KK30KIH0K | base64 -d | git apply --ignore-space-change
-          git diff --stat
-          git config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
-          git submodule update --init --depth 1 -- packages/Loom
-          git -c core.longpaths=true clone --filter=blob:none --single-branch --branch loom-macos-pin --no-checkout https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
-          git -C submodules/telegram-ios -c core.longpaths=true checkout --detach 9dc6a9106a16162e6935e90f8ee39864e4bfd2b1
-          git -C submodules/telegram-ios submodule update --init -- third-party/mtproto-engine
-      - run: python -B tools/engine/stage.py "${{ env.TELEGRAM_ENGINE }}"
-      - run: cargo build --release --manifest-path native/Cargo.toml -j 4
-        working-directory: ${{ env.TELEGRAM_ENGINE }}
-      - run: swift test --package-path packages/ChatUI -j 4
+          sed -e '/^cd /d' -e '/^swift build /,$d' package.sh > build-capture.sh
+          source build-capture.sh
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export PATH="$(cygpath -u "$library"):$PATH"
+            swift build --build-tests -j 3 >build.log 2>&1 || { tail -40 build.log; grep -i "error:" build.log | tail -15; exit 1; }
+            products=$(cygpath -u "$(swift build --show-bin-path)")
+            runtime=$(dirname "$(cygpath -u "$(where.exe swiftCore.dll | head -1 | tr -d '\r')")")
+            cp "$runtime"/*.dll "$products/"
+            cp "$(cygpath -u "$library")/loom_gpui.dll" "$products/"
+            for file in vcruntime140.dll vcruntime140_1.dll msvcp140.dll; do
+              cp "$(cygpath -u "$SYSTEMROOT")/System32/$file" "$products/"
+            done
+            echo "$runtime" "$products"
+            ls -lh "$products/"*.{dll,exe}
+            where.exe swiftCore.dll
+            export PATH="$products:$runtime:$PATH"
+            set -x
+            "$products/LoomDesktop.exe" Tests/LoomDesktopTests/CheckScreens/flash-fixed.loom --check --find flashes --json good.json
+            status=0
+            "$products/LoomDesktop.exe" Tests/LoomDesktopTests/CheckScreens/flash.loom --check --find flashes --json bad.json || status=$?
+            test "$status" = 1
+            python -c "import json; assert not json.load(open('good.json'))['findings']; assert [(x['line'], x['kind']) for x in json.load(open('bad.json'))['findings']] == [(6,'flashes')]"
+            lib="$(cygpath -u "$LOCALAPPDATA")/Programs/Swift/Platforms/6.4.4/Windows.platform/Developer/Library"
+            for dir in "$lib"/*/usr/bin64; do
+              if [ -d "$dir" ]; then
+                export PATH="$dir:$PATH"
+                cp "$dir"/*.dll "$products/"
+              fi
+            done
+            where.exe XCTest.dll
+            runner="$products/LoomDesktopTests-test-runner.exe"
+            "$runner" --dump-tests-json > discovered.json
+            python -c "import json; d=json.load(open('discovered.json')); print([x['name'] for t in d['tests'] for x in t['tests']])"
+            "$runner" LoomDesktopTests.HoldsFirstTests | tee holds.log
+            "$runner" LoomDesktopTests.ScreenCheckTests | tee check.log
+            grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' holds.log
+            grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' check.log
+          else
+            export LD_LIBRARY_PATH="$library:${LD_LIBRARY_PATH:-}"
+            xvfb-run -a swift test -j 3 --filter 'HoldsFirstTests|ScreenCheckTests'
+          fi
