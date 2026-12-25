@@ -44,7 +44,7 @@
   "packages/ChatHeaderPanels:tests": 311,
   "packages/ChatHistoryModel:sources": 5188,
   "packages/ChatHistoryModel:tests": 1840,
-  "packages/ChatHistoryPosition:sources": 4338,
+  "packages/ChatHistoryPosition:sources": 4319,
   "packages/ChatHistoryPosition:tests": 5007,
   "packages/ChatInputPanel:sources": 10834,
   "packages/ChatInputPanel:tests": 654,
