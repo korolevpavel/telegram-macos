@@ -1,0 +1,41 @@
+name: PlatformWatch cancellation
+on:
+  push:
+    branches: [codex/check-watch-stop]
+permissions:
+  contents: read
+jobs:
+  watch:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Reproduce both failures on the original watch
+        shell: bash
+        run: |
+          swift --version
+          p=packages/PlatformServices/Sources/PlatformServices/PlatformWatch.swift
+          git restore --source HEAD~2 -- "$p"
+          if swift test --package-path packages/PlatformServices --filter PlatformNetworkTests -j 4 > before.log 2>&1; then exit 1; fi
+          grep -iE 'testReleasingTheHandlerCanCancelTheSameWatch.*failed' before.log || { tail -45 before.log; exit 1; }
+          grep -F 'Read after cancel' before.log || { tail -45 before.log; exit 1; }
+          git restore -- "$p"
+      - name: Network, battery and capture observers
+        run: swift test --package-path packages/PlatformServices -j 4 --filter 'PlatformNetworkTests|PlatformPowerTests|PortalNetworkTests|LinuxPowerTests|WindowsPowerTests|WindowsNetworkTests|WindowsCaptureDevicesTests|LinuxCaptureDevicesTests'
