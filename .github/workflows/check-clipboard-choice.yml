@@ -1,0 +1,28 @@
+name: Keep type and URL fallback on the initial clipboard owner
+on:
+  push:
+    branches: [codex/check-clipboard-choice]
+permissions:
+  contents: read
+jobs:
+  clipboard:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Reproduce both clipboard switches
+        run: |
+          swift --version
+          file=packages/PlatformServices/Sources/PlatformLinux/DesktopPasteboard.swift
+          git restore --source HEAD~2 -- "$file"
+          if swift test --package-path packages/PlatformServices --filter 'testChoosingATypeStopsWhenTheClipboardChanges|testLinkFallbackStopsWhenTheAppCopiesDuringTheRead' -j 4 > before.log 2>&1; then exit 1; fi
+          grep -iE 'testChoosingATypeStopsWhenTheClipboardChanges.*failed' before.log || { tail -45 before.log; exit 1; }
+          grep -iE 'testLinkFallbackStopsWhenTheAppCopiesDuringTheRead.*failed' before.log
+          grep -E 'Executed 2 tests.*5 failures' before.log
+          git restore -- "$file"
+      - name: Run the clipboard tests
+        run: swift test --package-path packages/PlatformServices -j 4 --filter 'PasteboardTests|ClipboardTests'
