@@ -1,0 +1,87 @@
+name: Verify wheel modifiers and keyboard routing in LoomDesktop
+on:
+  push:
+    branches: [codex/check-wheel-and-keys]
+permissions:
+  contents: read
+jobs:
+  watch:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          repository: korolevpavel/Loom
+          ref: a5d0b8cf7ec34af57c30359400e78d6d04894db0
+          fetch-depth: 2
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config x11-apps x11-xserver-utils x11-xkb-utils xdotool xvfb
+      - name: Build the portable host and run window input tests
+        shell: bash
+        env:
+          TG_ISOLATED_PROFILE: tc-day-keydemo
+          LOOM_HOST_EFFECTS: '0'
+          CARGO_PROFILE_RELEASE_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+          CARGO_BUILD_JOBS: '4'
+        run: |
+          set -euo pipefail
+          swift --version
+          rustup toolchain install 1.100.0 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.100.0
+          cd Devkit/gpui
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            library=$(cargo rustc --release --locked --lib --crate-type cdylib --features capture --message-format=json-render-diagnostics | python ../desktop/package-library.py loom_gpui.dll)
+            library=$(cygpath -m "$library")
+            cp "$library/loom_gpui.dll.lib" "$library/loom_gpui.lib"
+            export LOOM_HOST_LIBRARY="$library"
+            export PATH="$(cygpath -u "$library"):$PATH"
+            where.exe swiftCore.dll
+            runtime=$(dirname "$(cygpath -u "$(where.exe swiftCore.dll | head -1 | tr -d '\r')")")
+            export PATH="$runtime:$PATH"
+          else
+            cargo rustc --release --locked --lib --crate-type cdylib --features capture
+          fi
+          cd ../desktop
+          git fetch --no-tags --depth=2 https://github.com/korolevpavel/Loom.git 9c12a6ace0a6aa7762f538160f5ac767b55f6402
+          git diff FETCH_HEAD^ FETCH_HEAD -- Tests/LoomDesktopTests/DesktopStageTests.swift | git apply
+          launch=()
+          if [[ "$RUNNER_OS" == Linux ]];then launch=(xvfb-run -a); fi
+          p=Sources/LoomDesktop/DesktopStage.swift
+          sed -i '/^    func offersWheel(/,/^    }/ { /event.eventModifiers = Screen.flags(modifiers)/d; }; /^    func takesScroll(/,/^    }/ { /step.eventModifiers = Screen.flags(modifiers)/d; }' "$p"
+          f=testScrollMonitorsHearTheHeldModifiers
+          g=testAPassedKeyReachesTheWindowOnlyOnce
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            swift build --build-tests -j 4 > build.log 2>&1 || { tail -40 build.log; exit 1; }
+            products=$(cygpath -u "$(swift build --show-bin-path | tr -d '\r')")
+            cp "$runtime"/*.dll "$products/"
+            cp "$library/loom_gpui.dll" "$products/"
+            ls "$products"/*test-runner.exe
+          fi
+          if "${launch[@]}" swift test -j 4 --filter "$f|$g" > before.log 2>&1; then tail -20 before.log; exit 1; fi
+          grep -iE "$f.*failed" before.log || { tail -42 before.log; exit 1; }
+          grep -iE "$g.*failed" before.log
+          grep 'XCTAssertEqual failed' before.log
+          git restore -- "$p"
+          git diff FETCH_HEAD^ FETCH_HEAD -- Sources/LoomDesktop/Window.swift | git apply
+          "${launch[@]}" swift test -j 4 --filter 'DesktopStageTests.testScrollMonitors|DesktopStageTests.testAPassedKey|DesktopStageTests.testEveryKey|DesktopStageTests.testAKeyIts|DesktopStageTests.testALetterTyped|GameInputStageTests|KeyTests|PointerLockTests' > after.log 2>&1 || { tail -48 after.log; exit 1; }
+          grep -E 'Executed [1-9]' after.log | tail -12
+          grep -iE "$f.*passed" after.log
+          grep -iE "$g.*passed" after.log
