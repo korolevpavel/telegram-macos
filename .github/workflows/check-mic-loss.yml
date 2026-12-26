@@ -1,0 +1,55 @@
+name: Check call audio during Windows microphone loss
+on:
+  push:
+    branches: [codex/check-mic-loss-205906]
+permissions:
+  contents: read
+jobs:
+  sources:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Reproduce loss on the parent and test the fix
+        shell: bash
+        env:
+          TG_ISOLATED_PROFILE: tc-mic-205906
+          LOOM_PORTABLE: '1'
+        run: |
+          set -euo pipefail
+          swift --version
+          git log --oneline -3
+          flags=(--package-path packages/PlatformServices -j 4)
+          if [[ "$RUNNER_OS" == Windows ]]; then flags+=(--scratch-path D:/mic); fi
+          file=packages/PlatformServices/Sources/PlatformWindows/WindowsMicrophone.swift
+          test=WindowsCallSoundTests.testALostMicrophoneIsOpenedAgainAfterHalfASecondWithoutItsOldVoice
+          git restore --source HEAD~2 -- "$file"
+          if swift test "${flags[@]}" --filter "$test" >before.log 2>&1; then tail -30 before.log; exit 1; fi
+          grep -m1 -F '[false, true]' before.log | cut -c1-360 || { tail -25 before.log | cut -c1-260; exit 1; }
+          grep -E "$test.*failed" before.log
+          git restore -- "$file"
+          git diff --exit-code
+          swift test "${flags[@]}" --filter 'WindowsCallSoundTests|WindowsMicrophoneTests|LinuxCallSoundTests|DesktopCallSoundTests' >after.log 2>&1 || { grep -m8 'error:' after.log | cut -c1-250 || true; tail -25 after.log | cut -c1-260; exit 1; }
+          grep -E 'Test Suite .*Tests.* passed|Executed [1-9]|skipped \(' after.log
+          grep -E "$test.*passed" after.log
+          for run in {1..10}; do
+            swift test "${flags[@]}" --skip-build --filter "$test" >repeat.log 2>&1 || { tail -20 repeat.log | cut -c1-260; exit 1; }
+            grep -E "$test.*passed" repeat.log
+          done
