@@ -1,0 +1,26 @@
+name: Check map snapshots on Linux
+
+on:
+  push:
+    branches: [codex/check-linux-mac-105615]
+
+permissions:
+  contents: read
+
+jobs:
+  snapshots:
+    if: github.repository == 'korolevpavel/telegram-macos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - name: Run all ten map snapshot tests
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/map-snapshots.log"
+          swift test --package-path packages/PlatformServices --jobs 4 --filter 'DesktopMapSnapshotsTests|WindowsMapSnapshotsTests' 2>&1 | tee "$log"
+          test "$(grep -Ec "Test Case '([^']+\.)?DesktopMapSnapshotsTests\.test[^']+' passed" "$log")" -eq 7
+          test "$(grep -Ec "Test Case '([^']+\.)?WindowsMapSnapshotsTests\.test[^']+' passed" "$log")" -eq 3
