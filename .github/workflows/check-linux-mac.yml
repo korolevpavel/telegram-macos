@@ -24,3 +24,4 @@ jobs:
           swift test --package-path packages/PlatformServices --jobs 4 --filter 'DesktopMapSnapshotsTests|WindowsMapSnapshotsTests' 2>&1 | tee "$log"
           test "$(grep -Ec "Test Case '([^']+\.)?DesktopMapSnapshotsTests\.test[^']+' passed" "$log")" -eq 7
           test "$(grep -Ec "Test Case '([^']+\.)?WindowsMapSnapshotsTests\.test[^']+' passed" "$log")" -eq 3
+      - run: swift test --package-path packages/PlatformServices --jobs 4
