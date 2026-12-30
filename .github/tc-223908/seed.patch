@@ -1,0 +1,16 @@
+diff --git a/packages/TelegramHelpers/Sources/TelegramHelpers/OfflineAccountSeed.swift b/packages/TelegramHelpers/Sources/TelegramHelpers/OfflineAccountSeed.swift
+--- a/packages/TelegramHelpers/Sources/TelegramHelpers/OfflineAccountSeed.swift
++++ b/packages/TelegramHelpers/Sources/TelegramHelpers/OfflineAccountSeed.swift
+@@ -223,8 +223,10 @@
+     }
+
+     private static func savedGif(_ id: Int64) -> TelegramMediaFile {
+-        return file(items[3], id: id, mimeType: "video/mp4", size: 4_096,
+-                    attributes: [.Animated, .Video(duration: 2, size: PixelDimensions(width: 400, height: 400), flags: [], preloadSize: nil, coverTime: nil, videoCodec: nil), .FileName(fileName: "animation.mp4")])
++        let resource = CloudDocumentMediaResource(datacenterId: 2, fileId: id, accessHash: 1, size: 4_096, fileReference: nil, fileName: "animation.mp4")
++        return TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.CloudFile, id: id), partialReference: nil, resource: resource,
++                                 previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil, mimeType: "video/mp4", size: 4_096,
++                                 attributes: [.Animated, .Video(duration: 2, size: PixelDimensions(width: 400, height: 400), flags: [], preloadSize: nil, coverTime: nil, videoCodec: nil), .FileName(fileName: "animation.mp4")], alternativeRepresentations: [])
+     }
+
+     private static func populateStickers(transaction: EngineTestTransaction, samples: [Item]) {
