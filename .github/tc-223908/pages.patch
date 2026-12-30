@@ -1,0 +1,18 @@
+diff --git a/packages/TelegramHost/pages.py b/packages/TelegramHost/pages.py
+index 8f80ea988dcae96295fb9f750c39c2419daaf793..32ad3131e5fae9f54483d5b3ae99a5b312714ff3 100755
+--- a/packages/TelegramHost/pages.py
++++ b/packages/TelegramHost/pages.py
+@@ -24 +24 @@ ROOT = PACKAGES.parent
+-USER, GROUP_MEMBER = 7770002, 7770003
++ACCOUNT_PEER, USER, GROUP_MEMBER = 7770001, 7770002, 7770003
+@@ -204,0 +205,2 @@ def request(page, source):
++    if screen == "share.modal":
++        given["link"] = "https://example.org/album"
+@@ -215 +217,6 @@ def request(page, source):
+-    return {"id": screen, "state": given} | ({"peer": chat} if "peer" in slots else {})
++    sample = {"id": screen, "state": given}
++    if screen == "settings.selectcolor.parent":
++        sample["peer"] = ACCOUNT_PEER
++    elif "peer" in slots:
++        sample["peer"] = chat
++    return sample
