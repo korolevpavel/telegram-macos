@@ -1,0 +1,32 @@
+--- a/packages/TelegramHost/Tests/TelegramTests/AccountPagesTests.swift
++++ b/packages/TelegramHost/Tests/TelegramTests/AccountPagesTests.swift
+@@ -168,6 +168,29 @@
+     }
+
+     private func link(_ name: String) -> ExportedChatFolderLink { ExportedChatFolderLink(title: name, link: "https://t.me/addlist/" + name, peerIds: [Self.group], isRevoked: false) }
++
++    func testTheChatListShowsAPendingSessionReviewAndRemovesItWhenCleared() throws {
++        let context = try context
++        let shell = try XCTUnwrap(MainShellCore<StartContext>.owner(of: context.bindings.mainController()))
++        shell.showChatList()
++        shell.navigation.gotoEmpty(false)
++        shell.chatList.selectFilter(.allChats)
++        let rows = try XCTUnwrap(shell.chatList.loomRows)
++        let prefix = "cp" + text(Self.alice) + "."
++        func noReview() -> Bool {
++            rows.entries.keys.contains { $0.hasPrefix(prefix) } && rows.entries["suspicious"] == nil
++        }
++        XCTAssertTrue(Self.wait(until: noReview), "Expected a loaded chat list without a session review")
++        let review = NewSessionReview(id: 0, device: "Test device", location: "Test location", timestamp: Int32(Date().timeIntervalSince1970))
++        let item = EngineOrderedItemListEntry(id: EngineMemoryBuffer(data: Data(count: 8)), contents: try XCTUnwrap(EngineCodableEntry(review)))
++        try edit { $0.replaceOrderedItemListItems(collectionId: Namespaces.OrderedItemList.NewSessionReviews, items: [item]) }
++        XCTAssertTrue(Self.wait {
++            guard case let .suspicious(shown)? = rows.entries["suspicious"]?.entry else { return false }
++            return shown == review
++        }, "Expected the pending review in the same chat list")
++        try edit { $0.replaceOrderedItemListItems(collectionId: Namespaces.OrderedItemList.NewSessionReviews, items: []) }
++        XCTAssertTrue(Self.wait(until: noReview), "Expected the review to disappear while chats remain visible")
++    }
+
+     func testTheDownloadsPageListsTheFilesFindsOneRemovesItAndClearsTheList() throws {
+         let resources = try context.engine.resources, names = ["Travel plan.txt", "Lab notes.txt"], query = ValuePromise("", ignoreRepeated: true)

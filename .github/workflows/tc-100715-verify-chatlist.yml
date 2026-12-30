@@ -1,0 +1,166 @@
+name: Verify the chat list changes in the Linux sample
+
+"on":
+  push:
+    branches: [codex/tc-100715-chatlist-linux]
+    paths: [.github/workflows/tc-100715-verify-chatlist.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  sample:
+    if: github.repository == 'korolevpavel/telegram-macos' && github.event.repository.private == false && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check the verification window
+        id: window
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          trap 'printf "stage=window exit=%d\n" "$?"' EXIT
+          opens=$(date -u --date='2026-12-30 11:15:00 UTC' +%s)
+          last_start=$(date -u --date='2026-12-30 12:45:00 UTC' +%s)
+          closes=$(date -u --date='2026-12-30 18:15:00 UTC' +%s)
+          started=$(date -u +%s)
+          if (( started < opens || started > last_start )); then exit 1; fi
+          deadline=$((started + 325*60))
+          if (( closes < deadline )); then deadline=$closes; fi
+          printf 'started=%d\ndeadline=%d\n' "$started" "$deadline" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 5
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          show-progress: false
+
+      - name: Check the base, disk space and public pins
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -m 700 "$RUNNER_TEMP/v64"
+          exec 3>&1 >"$RUNNER_TEMP/v64/checkout.log" 2>&1
+          stage=base
+          trap 'printf "stage=%s exit=%d\n" "$stage" "$?" >&3' EXIT
+          base=45069a641b603dad204cc31fc6ed7b1137310f75
+          test "$(git show -s --format=%P HEAD)" = "$base"
+          expected_files=$(printf '%s\n' .github/tc-100715/{change.patch,downloads.patch,host.py,isolated.sh,live.py,reviews.patch,sample.py,verify.py} .github/workflows/tc-100715-verify-chatlist.yml)
+          test "$(git diff --name-only "$base" HEAD)" = "$expected_files"
+          printf 'base=%s\n' "$base" >&3
+          stage=disk
+          df -Pk . | awk 'NR == 2 { printf "available_kib=%d\n", $4; exit !($4 > 0) }' >&3
+          export GIT_TERMINAL_PROMPT=0
+          stage=change
+          tip=ed6a86665bff7d965f224f2c2c8e5efcfd6d3933
+          sed 's/^$/ /' .github/tc-100715/change.patch >"$RUNNER_TEMP/v64/change.patch"
+          echo "ebf873de6baeed6607449a8b5c2ce27bce270e5e16aadc913ec180ea65ee1f5e  $RUNNER_TEMP/v64/change.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/v64/change.patch"
+          (
+            export GIT_INDEX_FILE="$RUNNER_TEMP/v64/index"
+            git read-tree "$base"
+            git apply --cached "$RUNNER_TEMP/v64/change.patch"
+            test "$(git write-tree)" = "$tip"
+          )
+          sources=$(printf '%s\n' packages/ChatListUI/Sources/ChatListUI/{ChatListFeed,ChatListRowItem,DownloadsControl,DownloadsEngine,PeersListController}.swift \
+            packages/TelegramCoreBackend/Sources/TelegramEngineBackend/TelegramEngine+LoomReads.swift tools/lint-swift-size.baseline.json)
+          test "$(git diff --name-only "$base" "$tip")" = "$sources"
+          git diff --binary --full-index "$base" "$tip" | cmp - "$RUNNER_TEMP/v64/change.patch"
+          printf 'tip_tree=%s\n' "$tip" >&3
+          stage=caller-test
+          sed 's/^$/ /' .github/tc-100715/reviews.patch >"$RUNNER_TEMP/v64/reviews.patch"
+          caller=packages/TelegramHost/Tests/TelegramTests/AccountPagesTests.swift
+          echo "b8a73714602972347445eaad1ebe614c7080563fc6f6a6bdb6106b6ce5026237  $RUNNER_TEMP/v64/reviews.patch" | sha256sum -c
+          echo "768b2d5189a6436824083072ea3bb6612316185afe098b28b1389d0ce9ecfa05  $caller" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/v64/reviews.patch"
+          git apply "$RUNNER_TEMP/v64/reviews.patch"
+          echo "ad20d50bc436db4a7cde2dfffd812ea8f6817f3ee5a2e84108ee38433dc099a4  $caller" | sha256sum -c
+          sed 's/^$/ /' .github/tc-100715/downloads.patch >"$RUNNER_TEMP/v64/downloads.patch"
+          echo "04797895ce47a641b7b4864a8f299543a75d984216831b991acd2c2e345aa0bc  $RUNNER_TEMP/v64/downloads.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/v64/downloads.patch"
+          test "$(git diff --name-only)" = "$caller"
+          test ! -e packages/TelegramHost/.build
+          test ! -L packages/TelegramHost/.build
+          touch "$RUNNER_TEMP/v64/clean-package"
+          checkout_pin() {
+            local parent=$1 path=$2 expected actual
+            stage=$path
+            expected=$(git -C "$parent" rev-parse "HEAD:$path")
+            git -C "$parent" -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --filter=blob:none -- "$path"
+            actual=$(git -C "$parent/$path" rev-parse HEAD)
+            test "$actual" = "$expected"
+            printf 'pin=%s sha=%s\n' "$path" "$actual" >&3
+          }
+          for path in packages/Loom tools/agent-harness submodules/tlottie submodules/tg_owt submodules/tgcalls \
+                      third-party/widget-sandbox third-party/twidget submodules/tinyasr submodules/libprisma; do
+            checkout_pin . "$path"
+          done
+          stage=public-ios
+          ios=submodules/telegram-ios
+          recorded=3424044f5e30f889be71d1c5f54e7dd8f7614a12
+          test "$(git rev-parse "HEAD:$ios")" = "$recorded"
+          public=5f7947b46c000cf58a7e8960cf1ceb45c7fda9f6
+          git clone --single-branch --no-checkout --filter=blob:none --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git "$ios"
+          git -C "$ios" sparse-checkout init --cone
+          git -C "$ios" sparse-checkout set build-system/lean submodules third-party/lean-runtime third-party/mtproto-engine \
+            third-party/mozjpeg third-party/opus third-party/rnnoise third-party/td third-party/tinyasr/patches
+          git -C "$ios" checkout --detach "$public"
+          test "$(git -C "$ios" rev-parse HEAD)" = "$public"
+          printf 'pin=public-ios recorded=%s tested=%s override=1\n' "$recorded" "$public" >&3
+          stage=generator
+          git -C "$ios" cat-file -e '52a7bbfe55^:build-system/SwiftTL/Package.swift'
+          git -C "$ios" cat-file -e '52a7bbfe55^:submodules/TelegramApi/Sources/DeserializeFunctionResponse.swift'
+          stage=tinyasr-patches
+          for number in {0001..0007}; do
+            compgen -G "$ios/third-party/tinyasr/patches/$number-*.patch" >/dev/null
+          done
+          checkout_pin "$ios" third-party/mtproto-engine
+          checkout_pin "$ios" third-party/td/td
+
+      - name: Install Linux dependencies and stage the portable engine
+        timeout-minutes: 45
+        run: |
+          set -euo pipefail
+          exec 3>&1 >"$RUNNER_TEMP/v64/engine.log" 2>&1
+          stage=dependencies
+          trap 'printf "stage=%s exit=%d\n" "$stage" "$?" >&3' EXIT
+          sudo -n apt-get update -qq
+          sudo -n apt-get install -y --no-install-recommends \
+            ca-certificates curl git python3 clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make patch perl pkg-config gcc binutils \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev \
+            libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libfreetype-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwebkit2gtk-4.1-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev \
+            libxcb-xfixes0-dev mesa-vulkan-drivers xvfb xauth dbus-x11 libssl-dev libsqlite3-dev libclang-dev lld util-linux
+          stage=toolchain
+          swift --version | sed -nE 's/^Swift version ([0-9.]+) .*/swift=\1/p' >&3
+          rustup toolchain install 1.100.0 --profile minimal
+          export TELEGRAM_ENGINE="$RUNNER_TEMP/TelegramEngine"
+          stage=engine
+          python3 -B tools/engine/stage.py --jobs 4 "$TELEGRAM_ENGINE"
+          stage=manifest
+          swift package --package-path packages/TelegramHost describe
+          swift package --package-path packages/TelegramHost show-dependencies --format dot >"$RUNNER_TEMP/v64/packages.dot"
+          awk '/->/ { edges++ } END { printf "dependency_edges=%d\n", edges; exit !(edges > 0) }' "$RUNNER_TEMP/v64/packages.dot" >&3
+
+      - name: Compare both Telegram Debug builds, chat list interactions and package tests
+        env:
+          VERIFY_STARTED: ${{ steps.window.outputs.started }}
+          VERIFY_DEADLINE: ${{ steps.window.outputs.deadline }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ulimit -c 0
+          ulimit -s 65536
+          export TELEGRAM_ENGINE="$RUNNER_TEMP/TelegramEngine"
+          export RUSTUP_TOOLCHAIN=1.100.0 CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_DEBUG=0
+          trap 'printf "stage=comparison exit=%d\n" "$?"' EXIT
+          [[ $VERIFY_STARTED =~ ^[0-9]{10}$ && $VERIFY_DEADLINE =~ ^[0-9]{10}$ ]]
+          now=$(date -u +%s)
+          if (( now < VERIFY_STARTED || now + 95*60 + 40 > VERIFY_DEADLINE )); then exit 1; fi
+          timeout --kill-after=10s "$((VERIFY_DEADLINE - now - 20))s" \
+            /usr/bin/python3 -IBu .github/tc-100715/verify.py 2>"$RUNNER_TEMP/v64/driver.log"

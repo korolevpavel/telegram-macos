@@ -1,0 +1,170 @@
+diff --git a/packages/ChatListUI/Sources/ChatListUI/ChatListFeed.swift b/packages/ChatListUI/Sources/ChatListUI/ChatListFeed.swift
+index d8c3938257e77e3957e3e49d80619d84b6907a94..5a59be4ab643ddc157d155888875bc82156663ed 100644
+--- a/packages/ChatListUI/Sources/ChatListUI/ChatListFeed.swift
++++ b/packages/ChatListUI/Sources/ChatListUI/ChatListFeed.swift
+@@ -63,7 +63,7 @@ struct ChatListFeed {
+             appNotificationSettings(accountManager: context.sharedContext.accountManager),
+             additionalSettings(accountManager: context.sharedContext.accountManager),
+             storyState,
+-            newSessionReviews(postbox: context.account.postbox),
++            context.engine.privacy.newSessionReviews(),
+             suggestions,
+             birthdays,
+             context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Birthday(id: context.peerId)),
+diff --git a/packages/ChatListUI/Sources/ChatListUI/ChatListRowItem.swift b/packages/ChatListUI/Sources/ChatListUI/ChatListRowItem.swift
+index 58ccc224afc5233f508615737cf6cf2ece91d44b..21d2ace3ead3fffaec890ea36565f30627532983 100644
+--- a/packages/ChatListUI/Sources/ChatListUI/ChatListRowItem.swift
++++ b/packages/ChatListUI/Sources/ChatListUI/ChatListRowItem.swift
+@@ -3,6 +3,7 @@ import ChatModeTypes
+ import Foundation; import PlatformServices
+ import FoundationUtils
+ import TelegramCore
++import TelegramEngineBackend
+ import SwiftSignalKit
+ import InAppSettings
+ import TelegramContext
+@@ -924,13 +925,9 @@ public class ChatListRowItem: ChatListRow {
+             queue: .mainQueue(),
+             appNotificationSettings(accountManager: context.sharedContext.accountManager),
+             context.engine.peers.notificationSoundList(),
+-            context.account.postbox.transaction { transaction -> TelegramPeerNotificationSettings? in
+-                peerId.flatMap { transaction.getPeerNotificationSettings(id: $0) as? TelegramPeerNotificationSettings }
+-            }
++            context.engine.loomReadPeerNotificationSettings(peerId)
+         )
+-        let isArchivedSignal: Signal<Bool, NoError> = peerId.map { peerId in
+-            context.account.postbox.transaction { $0.getPeerChatListIndex(peerId)?.0 == EngineChatList.Group.archive._asGroup() }
+-        } ?? .single(false)
++        let isArchivedSignal = peerId.map { context.engine.loomReadPeerIsArchived($0) } ?? .single(false)
+         let folderStateSignal: Signal<(EnginePeer, SearchPeerFolderState)?, NoError> = (peerId != nil && peerId!.namespace != Namespaces.Peer.SecretChat && !mode.savedMessages)
+             ? searchPeerFolderStateSignal(peerId: peerId!, fallbackPeer: peer.map(EnginePeer.init), context: context)
+             : .single(nil)
+diff --git a/packages/ChatListUI/Sources/ChatListUI/DownloadsControl.swift b/packages/ChatListUI/Sources/ChatListUI/DownloadsControl.swift
+index 25bbfe32260f7e08feb5d677caa1d4913cb16f00..70318da21daa90b2020473d44cb9c0be2044176b 100644
+--- a/packages/ChatListUI/Sources/ChatListUI/DownloadsControl.swift
++++ b/packages/ChatListUI/Sources/ChatListUI/DownloadsControl.swift
+@@ -11,7 +11,7 @@ final class DownloadsControl {
+
+     func markSeen(context: any AccountContextProtocol, wait: Double?) {
+         if let wait {
+-            unseenDisposable.set((context.engine.markRecentDownloadsSeen() |> delay(wait, queue: .mainQueue())).start())
++            unseenDisposable.set((context.engine.resources.markAllRecentDownloadItemsAsSeen() |> delay(wait, queue: .mainQueue())).start())
+         } else {
+             unseenDisposable.set(nil)
+         }
+@@ -190,7 +190,7 @@ public final class DownloadsSummary {
+         |> distinctUntilChanged
+         |> mapToSignal { ids in engine.downloadMessages(ids) |> map { (ids: ids, messages: $0) } }
+
+-        let combined = combineLatest(queue: .mainQueue(), entries.get(), engine.recentDownloadSnapshot(), downloadingMessages)
++        let combined = combineLatest(queue: .mainQueue(), entries.get(), engine.resources.recentDownloadItems(), downloadingMessages)
+         let stateSignal: Signal<State, NoError> = (combined |> map { entries, recent, downloading -> State? in
+             let resources: [Value] = entries.map { item in
+                 ["size": item.entry.resourceReference.resource.size.map { .int(Int($0)) } ?? .null, "progress": .double(item.progress)]
+diff --git a/packages/ChatListUI/Sources/ChatListUI/DownloadsEngine.swift b/packages/ChatListUI/Sources/ChatListUI/DownloadsEngine.swift
+index f41b52e5acf26a47ef2a15e57f192286f9ef8b91..10476e708f7c4430b9c277a067eb2e67b12c28e9 100644
+--- a/packages/ChatListUI/Sources/ChatListUI/DownloadsEngine.swift
++++ b/packages/ChatListUI/Sources/ChatListUI/DownloadsEngine.swift
+@@ -11,17 +11,13 @@ import SwiftSignalKit
+ import TelegramCore
+
+ extension TelegramEngine {
+-    func recentDownloadSnapshot() -> Signal<[RenderedRecentDownloadItem], NoError> {
+-        recentDownloadItems(postbox: account.postbox)
+-    }
+-
+     func downloadMessages(_ ids: Set<EngineMessage.Id>) -> Signal<[EngineMessage.Id: EngineMessage], NoError> {
+         guard !ids.isEmpty else { return .single([:]) }
+         return data.subscribe(EngineDataMap(ids.map(TelegramEngine.EngineData.Item.Messages.Message.init(id:)))) |> map { $0.compactMapValues { $0 } }
+     }
+
+     func recentDownloadMessages() -> Signal<[EngineRawMessage], NoError> {
+-        recentDownloadSnapshot() |> map { $0.compactMap { $0.message.selectDownloadMedia(resourceId: EngineRawMediaResourceId($0.resourceId)) } }
++        resources.recentDownloadItems() |> map { $0.compactMap { $0.message.selectDownloadMedia(resourceId: EngineRawMediaResourceId($0.resourceId)) } }
+     }
+
+     func activeDownloadMessages(_ entries: [FetchManagerEntrySummary]) -> Signal<[EngineRawMessage], NoError> {
+@@ -35,14 +31,6 @@ extension TelegramEngine {
+         }
+     }
+
+-    func markRecentDownloadsSeen() -> Signal<Never, NoError> {
+-        markAllRecentDownloadItemsAsSeen(postbox: account.postbox)
+-    }
+-
+-    func clearRecentDownloads() -> Signal<Never, NoError> {
+-        clearRecentDownloadList(postbox: account.postbox)
+-    }
+-
+     func removeDownloadedFile(_ file: TelegramMediaFile) -> Signal<Float, NoError> {
+         resources.removeCachedResources(ids: [EngineMediaResource.Id(file.resource.id)], force: true, notify: true)
+     }
+@@ -126,7 +114,7 @@ public final class DownloadResources: LoomBoundLibrary, LoomPageBackend, Message
+         let context = permissionContext
+         switch request.fields {
+         case .clearDownloads:
+-            _ = context.engine.clearRecentDownloads().start()
++            _ = context.engine.resources.clearRecentDownloadList().start()
+         case .deleteDownload(let id):
+             guard let message = messages[id], let file = message.file else { return true }
+             messageMediaFileCancelInteractiveFetch(context: context, messageId: message.id, file: file)
+@@ -166,7 +154,7 @@ public final class DownloadResources: LoomBoundLibrary, LoomPageBackend, Message
+             }
+         }
+         images.update(thumbs)
+-        _ = permissionContext.engine.markRecentDownloadsSeen().start()
++        _ = permissionContext.engine.resources.markAllRecentDownloadItemsAsSeen().start()
+     }
+
+     func present(_ command: String, id: String, screen: LoomScreenController) {
+diff --git a/packages/ChatListUI/Sources/ChatListUI/PeersListController.swift b/packages/ChatListUI/Sources/ChatListUI/PeersListController.swift
+index 7cc05c94a043bd0b0f8df2810aadc0df47ff8c61..ba0f43aa814a77d57d6db5b33fd0b4853f9f1c6d 100644
+--- a/packages/ChatListUI/Sources/ChatListUI/PeersListController.swift
++++ b/packages/ChatListUI/Sources/ChatListUI/PeersListController.swift
+@@ -546,7 +546,7 @@ public class PeerListSession<Context: AccountContextProtocol> {
+
+     private static func hasDownloadsSignal(context: any AccountContextProtocol) -> Signal<Bool, NoError> {
+         let visibility = HiddenChatsContext.context(for: context.account).visibility
+-        let hasRecent = combineLatest(context.engine.recentDownloadSnapshot(), visibility) |> map { items, visibility in
++        let hasRecent = combineLatest(context.engine.resources.recentDownloadItems(), visibility) |> map { items, visibility in
+             items.contains { visibility.isVisible($0.message.id.peerId) }
+         }
+         let hasDownloading = combineLatest((accountFetchManager(for: context) as! FetchManagerImpl).entriesSummary, visibility) |> map { entries, visibility in
+diff --git a/packages/TelegramCoreBackend/Sources/TelegramEngineBackend/TelegramEngine+LoomReads.swift b/packages/TelegramCoreBackend/Sources/TelegramEngineBackend/TelegramEngine+LoomReads.swift
+index a8a6d055441c144f42f83082657d2952fa884a23..758ce9c05c546e8e7d02ce8b3578aae81961f7ef 100644
+--- a/packages/TelegramCoreBackend/Sources/TelegramEngineBackend/TelegramEngine+LoomReads.swift
++++ b/packages/TelegramCoreBackend/Sources/TelegramEngineBackend/TelegramEngine+LoomReads.swift
+@@ -371,6 +371,12 @@ extension TelegramEngine {
+         }
+     }
+     package func loomCachePickerPeers(_ peers: [EngineRawPeer]) -> Signal<Void, NoError> { self.peers.cachePeers(peers) }
++    public func loomReadPeerNotificationSettings(_ peerId: EnginePeer.Id?) -> Signal<TelegramPeerNotificationSettings?, NoError> {
++        withStoredData { data in peerId.flatMap { data.notificationSettings($0) as? TelegramPeerNotificationSettings } }
++    }
++    public func loomReadPeerIsArchived(_ peerId: EnginePeer.Id) -> Signal<Bool, NoError> {
++        withStoredData { $0.chatListIndex(peerId)?.0 == Namespaces.PeerGroup.archive }
++    }
+     public func loomReadNotificationSettings<T>(_ read: @escaping (GlobalNotificationSettingsSet, (EnginePeer.Id) -> TelegramPeerNotificationSettings?, (EnginePeer.Id) -> Bool, (EnginePeer.Id) -> EngineRawPeer?, (EnginePeer.Id, Int64) -> MessageHistoryThreadData?) -> T) -> Signal<T, NoError> {
+         withStoredData { data in
+             let global = data.preference(PreferencesKeys.globalNotifications)?.get(GlobalNotificationSettings.self)?.effective ?? GlobalNotificationSettingsSet.defaultSettings
+diff --git a/tools/lint-swift-size.baseline.json b/tools/lint-swift-size.baseline.json
+index ef96aabb5bf878fccb253e3d2d590122d8a42f17..16ca2292155cac4bf68fb151f33ceb447b6e9818 100644
+--- a/tools/lint-swift-size.baseline.json
++++ b/tools/lint-swift-size.baseline.json
+@@ -1,6 +1,6 @@
+ {
+  "policy": "Owner rule (2026-12-19): Swift only shrinks. Every unit (a package's sources, a package's tests, the app target, a tool) keeps at most its recorded line count, and the total keeps shrinking. Moving code to another package grows that package and fails; delete the old code instead. A unit that has to grow needs a reason in tools/lint-swift-size.allow.json. Since 2026-12-26 the total never rises, whatever the reason: a change that adds Swift removes at least as much elsewhere, and the same tests keep passing. --update-baseline only lowers ceilings, drops deleted units and records new ones.",
+- "total": 976410,
++ "total": 976401,
+  "units": {
+   "Telegram-Mac": 10867,
+   "TelegramShare": 1939,
+@@ -46,7 +46,7 @@
+   "packages/ChatHistoryPosition:tests": 3879,
+   "packages/ChatInputPanel:sources": 10910,
+   "packages/ChatInputPanel:tests": 869,
+-  "packages/ChatListUI:sources": 19471,
++  "packages/ChatListUI:sources": 19456,
+   "packages/ChatListUI:tests": 4378,
+   "packages/ChatMessageContent:sources": 6653,
+   "packages/ChatMessageContent:tests": 1343,

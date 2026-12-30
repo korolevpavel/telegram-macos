@@ -1,0 +1,89 @@
+--- a/packages/TelegramHost/Tests/TelegramTests/AccountPagesTests.swift
++++ b/packages/TelegramHost/Tests/TelegramTests/AccountPagesTests.swift
+@@ -87,7 +87,17 @@
+         ViewControllerLifecycleHooks.didDisappear = { shown[ObjectIdentifier($0), default: 0] -= 1 }
+         do {
+             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+-            start = try TelegramStart(folder: folder.appendingPathComponent("root"), size: TelegramStart.size, isDark: false, warn: { problem = $0 })
++            var root = folder.appendingPathComponent("root")
++            let environment = ProcessInfo.processInfo.environment
++            if environment["TG_SEED_DOWNLOADS"] == "1" {
++                let profile = try XCTUnwrap(environment["TG_ISOLATED_PROFILE"])
++                guard ["stress-base-downloads", "stress-tip-downloads"].contains(profile) else { return }
++                let home = URL(fileURLWithPath: try XCTUnwrap(environment["HOME"]))
++                guard home.lastPathComponent == "home", home.deletingLastPathComponent().lastPathComponent.hasPrefix(profile + "-") else { return }
++                root = home.deletingLastPathComponent().appendingPathComponent(profile)
++                guard try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty else { return }
++            }
++            start = try TelegramStart(folder: root, size: TelegramStart.size, isDark: false, warn: { problem = $0 })
+             OfflineAccountsTestCase.loggers.append(.shared)
+             start.start(sample: folder.path)
+             _ = wait { StartContext.current?.panes != nil }
+@@ -220,6 +230,67 @@
+
+         page.set("menuFor", .string(notes))
+         XCTAssertTrue(page.handle("rowMenu", ["delete"]))
++        XCTAssertTrue(Self.wait { texts("recent", "id", in: page) == [plan] })
++        XCTAssertNil(resources.completedResourceStoragePath(id: EngineMediaResource.Id(files[1].resource.id)))
++        XCTAssertNotNil(resources.completedResourceStoragePath(id: EngineMediaResource.Id(files[0].resource.id)))
++
++        try press("recentHeader", in: page)
++        XCTAssertTrue(Self.wait { texts("recent", "id", in: page).isEmpty })
++        XCTAssertNotNil(resources.completedResourceStoragePath(id: EngineMediaResource.Id(files[0].resource.id)))
++    }
++
++    func testSeedLiveDownloads() throws {
++        guard ProcessInfo.processInfo.environment["TG_SEED_DOWNLOADS"] == "1" else { return XCTFail("Expected an isolated download fixture") }
++        let resources = try context.engine.resources, names = ["Travel plan.txt", "Lab notes.txt"]
++        let files = names.enumerated().map { file(9_301 + Int64($0), $1) }
++        for file in files { resources.storeResourceData(id: EngineMediaResource.Id(file.resource.id), data: Data("text".utf8), synchronous: true) }
++        let messages = files.enumerated().map { message(901 + Int32($0), in: Self.bob, "", at: 1_700_000_000 + Int32($0), media: [$1]) }
++        try edit { _ = $0.addMessages(messages, location: .UpperHistoryBlock) }
++        for (file, stored) in zip(files, messages) {
++            guard case let .Id(id) = stored.id else { continue }
++            finish(resources.addRecentDownloadItem(RecentDownloadItem(messageId: id, resourceId: file.resource.id.stringRepresentation, timestamp: stored.timestamp, isSeen: false)))
++        }
++        XCTAssertEqual(value(resources.recentDownloadItems() |> filter { $0.count == 2 })?.count, 2)
++        for file in files { XCTAssertNotNil(resources.completedResourceStoragePath(id: EngineMediaResource.Id(file.resource.id))) }
++    }
++
++    func testTheDownloadsPageAfterConfirmingDeletion() throws {
++        let resources = try context.engine.resources, names = ["Travel plan.txt", "Lab notes.txt"], query = ValuePromise("", ignoreRepeated: true)
++        let files = names.enumerated().map { file(9_301 + Int64($0), $1) }
++        for file in files { resources.storeResourceData(id: EngineMediaResource.Id(file.resource.id), data: Data("text".utf8), synchronous: true) }
++        let messages = files.enumerated().map { message(901 + Int32($0), in: Self.bob, "", at: 1_700_000_000 + Int32($0), media: [$1]) }
++        try edit { _ = $0.addMessages(messages, location: .UpperHistoryBlock) }
++        for (file, stored) in zip(files, messages) {
++            guard case let .Id(id) = stored.id else { continue }
++            finish(resources.addRecentDownloadItem(RecentDownloadItem(messageId: id, resourceId: file.resource.id.stringRepresentation, timestamp: stored.timestamp, isSeen: false)))
++        }
++
++        let page = try page("chatlist.downloads", native: ["search": query.get()])
++        XCTAssertTrue(Self.wait { texts("recent", "status", in: page) == ["local", "local"] })
++        XCTAssertEqual(Set(texts("recent", "fileName", in: page)), Set(names))
++        let ids = Dictionary(uniqueKeysWithValues: zip(texts("recent", "fileName", in: page), texts("recent", "id", in: page)))
++        let plan = try XCTUnwrap(ids[names[0]]), notes = try XCTUnwrap(ids[names[1]])
++        XCTAssertTrue(Self.wait { page.loomView?.element(id: plan) != nil && page.loomView?.element(id: notes) != nil })
++        XCTAssertEqual(value(resources.recentDownloadItems() |> filter { $0.allSatisfy(\.isSeen) })?.count, 2)
++
++        query.set("tra")
++        XCTAssertTrue(Self.wait { page.loomView?.element(id: notes) == nil })
++        XCTAssertNotNil(page.loomView?.element(id: plan))
++        query.set("")
++        XCTAssertTrue(Self.wait { page.loomView?.element(id: notes) != nil })
++
++        page.set("menuFor", .string(notes))
++        XCTAssertTrue(page.handle("rowMenu", ["delete"]))
++        let alert = try opened("alerts.modal")
++        XCTAssertTrue(Self.wait { field("ready", value("data", in: alert)) == true })
++        let request = try XCTUnwrap(value("data", in: alert))
++        guard field("title", request)?.text == names[1], field("destructive", request) == true,
++              field("ok", request)?.text == "Delete", field("text", field("confirm", request))?.text == "Cancel" else {
++            return XCTFail("Expected a destructive prompt for the selected file")
++        }
++        XCTAssertEqual(Set(texts("recent", "id", in: page)), Set([plan, notes]))
++        for file in files { XCTAssertNotNil(resources.completedResourceStoragePath(id: EngineMediaResource.Id(file.resource.id))) }
++        try press("primary", in: alert)
+         XCTAssertTrue(Self.wait { texts("recent", "id", in: page) == [plan] })
+         XCTAssertNil(resources.completedResourceStoragePath(id: EngineMediaResource.Id(files[1].resource.id)))
+         XCTAssertNotNil(resources.completedResourceStoragePath(id: EngineMediaResource.Id(files[0].resource.id)))
