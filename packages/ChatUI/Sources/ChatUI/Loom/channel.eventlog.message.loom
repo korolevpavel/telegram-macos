@@ -207,19 +207,21 @@ func summaryForKind(events, group, expanded, account, id, kind) {
         : linkedSentence(sentence, ["actor": [peerSpan(e.actor, false)], "detail": detailSpans(e, kind, events), "extra": [kind == "callVolume" ? plainSpan(str(round(e.volume / 100)) + "%") : peerSpan(e.member, false)]], "toggle:" + id)
 }
 
-func mentionStep(text, a, token) {
-    let pos = indexOf(text, token, a.end)
-    let keycap = startsWith(token, "@") && regexMatches(token, "[0-9]️?⃣$")
-    let mention = keycap ? substring(token, 0, count(token) - 1) : token
-    let mentionEnd = pos + count(mention)
+func mentionStep(text, a, part, pattern) {
+    let pos = indexOf(text, part, a.end)
+    let token = regexExtract(part, pattern) ?? ""
+    let whole = substring(text, pos, pos + count(token))
+    let keycap = startsWith(token, "@") && regexMatches(whole, "[0-9]️?⃣$")
+    let mention = keycap ? substring(whole, 0, count(whole) - 1) : whole
     let gap = substring(text, a.end, pos)
-    let link = pos == 0 || !regexMatches(substring(text, pos - 1, pos), "[\\p{L}\\p{N}_]")
-    return mention == "@" ? a : ["end": mentionEnd, "runs": a.runs + (gap == "" ? [] : [plainSpan(gap)]) + [link ? ["text": mention, "link": mention] : plainSpan(mention)]]
+    let link = (keycap || whole == token) && (pos == 0 || !regexMatches(substring(text, pos - 1, pos), "[\\p{L}\\p{N}_]"))
+    return pos < a.end || mention == "@" ? a : ["end": pos + count(mention), "runs": a.runs + (gap == "" ? [] : [plainSpan(gap)]) + [link ? ["text": mention, "link": mention] : plainSpan(mention)]]
 }
 
 func infoSpans(text) {
-    let matches = regexFindAll(text, "(@[a-zA-Z0-9_]*[0-9]️?⃣|@[a-zA-Z0-9_]+|#[\\p{M}\\p{N}_]*\\p{L}[\\p{L}\\p{M}\\p{N}_]*)", 128) ?? []
-    let result = reduce(matches, ["end": 0, "runs": []], (a, token) => mentionStep(text, a, token))
+    let pattern = "(@[a-zA-Z0-9_]+|#[\\p{M}\\p{N}_]*\\p{L}[\\p{L}\\p{M}\\p{N}_]*)"
+    let matches = regexFindAll(text, pattern + "[^@#]*", 128) ?? []
+    let result = reduce(matches, ["end": 0, "runs": []], (a, part) => mentionStep(text, a, part, pattern))
     return result.runs + (result.end < count(text) ? [plainSpan(substring(text, result.end))] : [])
 }
 
