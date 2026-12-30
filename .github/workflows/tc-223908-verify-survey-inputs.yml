@@ -1,0 +1,34 @@
+name: Verify survey inputs
+
+on:
+  push:
+    branches: [codex/tc-223908-verify-survey-inputs]
+    paths: [.github/workflows/tc-223908-verify-survey-inputs.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  inputs:
+    if: >-
+      github.repository == 'korolevpavel/telegram-macos' &&
+      github.event.repository.visibility == 'public' &&
+      github.ref == 'refs/heads/codex/tc-223908-verify-survey-inputs'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Test both revisions and record the survey requests
+        env:
+          GIT_ALLOW_PROTOCOL: file
+          GIT_NO_LAZY_FETCH: '1'
+        run: python -I -B .github/tc-223908/verify-survey-inputs.py
