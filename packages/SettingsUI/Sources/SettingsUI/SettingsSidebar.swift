@@ -56,7 +56,6 @@ func attachSettingsRoot(_ context: some AccountContextProtocol, _ screen: LoomSc
                 let navigation = context.bindings.rootNavigation()
                 if navigation.isMainStack { root.select(openedController: navigation.controller) }
             }
-            root.viewDidAppear()
             context.window.set(.Escape, nil, with: screen, priority: .low) { [weak screen] _ in screen?.escapeKeyAction() ?? .invokeNext }
             context.starsContext.load(force: true)
             context.tonContext.load(force: true)
@@ -80,7 +79,6 @@ final class SettingsRootLoom<Context: AccountContextProtocol>: InteractionConten
     }
     let images: SettingsRootImages
     private let searchKeyboard = SettingsSearchKeyboard()
-    private lazy var backing = PlatformWindowWatch([.scale]) { [weak self] _ in self?.updateBackingScale() }
     private var headerVideo: TelegramMediaImage.VideoRepresentation?
     private var statusEffectSeq = 0
     private var statusEffectUpdate: ((Value) -> Void)?
@@ -159,7 +157,6 @@ final class SettingsRootLoom<Context: AccountContextProtocol>: InteractionConten
             self?.videoLayer(element) ?? self?.statusLayer(element)
         }
         self.screen = screen
-        updateBackingScale()
     }
     var loomView: LoomView? { screen?.loomView }
 
@@ -231,11 +228,6 @@ final class SettingsRootLoom<Context: AccountContextProtocol>: InteractionConten
         return view.value(of: "searchEscapeHandled")?.isTruthy == true
     }
 
-    func viewDidAppear() {
-        updateBackingScale()
-        backing.watch(loomView?.hostWindow)
-    }
-
     func viewWillDisappear() {
         data.searchRequest.set(nil)
         searchKeyboard.deactivate()
@@ -259,10 +251,6 @@ final class SettingsRootLoom<Context: AccountContextProtocol>: InteractionConten
         searchKeyboard.activate(in: window, input: field.textInput, submit: { [weak self] in self?.screen?.returnKeyAction() ?? .rejected }) { [weak self, weak field] in
             field.map { _ = self?.handleSearchEscape($0, editor: true) }
         }
-    }
-
-    private func updateBackingScale() {
-        screen?.set("backingScale", .double(Double(loomView?.backingScaleFactor ?? System.backingScale)))
     }
 
     deinit {
