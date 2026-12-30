@@ -371,6 +371,12 @@ extension TelegramEngine {
         }
     }
     package func loomCachePickerPeers(_ peers: [EngineRawPeer]) -> Signal<Void, NoError> { self.peers.cachePeers(peers) }
+    public func loomReadPeerNotificationSettings(_ peerId: EnginePeer.Id?) -> Signal<TelegramPeerNotificationSettings?, NoError> {
+        withStoredData { data in peerId.flatMap { data.notificationSettings($0) as? TelegramPeerNotificationSettings } }
+    }
+    public func loomReadPeerIsArchived(_ peerId: EnginePeer.Id) -> Signal<Bool, NoError> {
+        withStoredData { $0.chatListIndex(peerId)?.0 == Namespaces.PeerGroup.archive }
+    }
     public func loomReadNotificationSettings<T>(_ read: @escaping (GlobalNotificationSettingsSet, (EnginePeer.Id) -> TelegramPeerNotificationSettings?, (EnginePeer.Id) -> Bool, (EnginePeer.Id) -> EngineRawPeer?, (EnginePeer.Id, Int64) -> MessageHistoryThreadData?) -> T) -> Signal<T, NoError> {
         withStoredData { data in
             let global = data.preference(PreferencesKeys.globalNotifications)?.get(GlobalNotificationSettings.self)?.effective ?? GlobalNotificationSettingsSet.defaultSettings

@@ -3,6 +3,7 @@ import ChatModeTypes
 import Foundation; import PlatformServices
 import FoundationUtils
 import TelegramCore
+import TelegramEngineBackend
 import SwiftSignalKit
 import InAppSettings
 import TelegramContext
@@ -924,13 +925,9 @@ public class ChatListRowItem: ChatListRow {
             queue: .mainQueue(),
             appNotificationSettings(accountManager: context.sharedContext.accountManager),
             context.engine.peers.notificationSoundList(),
-            context.account.postbox.transaction { transaction -> TelegramPeerNotificationSettings? in
-                peerId.flatMap { transaction.getPeerNotificationSettings(id: $0) as? TelegramPeerNotificationSettings }
-            }
+            context.engine.loomReadPeerNotificationSettings(peerId)
         )
-        let isArchivedSignal: Signal<Bool, NoError> = peerId.map { peerId in
-            context.account.postbox.transaction { $0.getPeerChatListIndex(peerId)?.0 == EngineChatList.Group.archive._asGroup() }
-        } ?? .single(false)
+        let isArchivedSignal = peerId.map { context.engine.loomReadPeerIsArchived($0) } ?? .single(false)
         let folderStateSignal: Signal<(EnginePeer, SearchPeerFolderState)?, NoError> = (peerId != nil && peerId!.namespace != Namespaces.Peer.SecretChat && !mode.savedMessages)
             ? searchPeerFolderStateSignal(peerId: peerId!, fallbackPeer: peer.map(EnginePeer.init), context: context)
             : .single(nil)
