@@ -176,7 +176,7 @@ impl Camera {
         let [first, last, highest, lowest] = ends.map(|end| end as i64);
         let (middle_x, middle_y) = (self.x * count as f64 - 0.5, self.y * count as f64 - 0.5);
         let first_row = highest.max(0);
-        let last_row = (count - 1).min(lowest.max(0));
+        let last_row = (count - 1).min(lowest);
         if first > last || first_row > last_row {
             return Vec::new();
         }

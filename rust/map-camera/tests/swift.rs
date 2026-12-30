@@ -1,6 +1,6 @@
 mod common;
 
-use telegram_map_camera::{Camera, Size};
+use telegram_map_camera::{Camera, Point, Size, Tile};
 
 const REL: f64 = 1e-6;
 
@@ -115,6 +115,19 @@ fn numbers_that_name_no_tiles_give_none() {
     for width in [1e9, 1e12] {
         assert!(Camera::default().tiles(Size { width, height: 1.0 }).is_empty());
     }
+}
+
+#[test]
+fn tiles_match_swift_outside_the_world_and_across_the_north_edge() {
+    let size = Size { width: 100.0, height: 100.0 };
+    let camera = Camera::default();
+    assert!(Camera { y: 2.0, ..camera }.tiles(size).is_empty());
+    assert!(Camera { y: -1.0, ..camera }.tiles(size).is_empty());
+    assert!(Camera { x: 1.0, ..camera }.tiles(Size { width: 1e-16, ..size }).is_empty());
+    assert_eq!(
+        Camera { y: 0.0, ..camera }.tiles(size),
+        [Tile { zoom: 0, x: 0, y: 0, origin: Point { x: -78.0, y: 50.0 }, length: 256.0 }]
+    );
 }
 
 #[test]
